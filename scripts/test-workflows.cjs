@@ -118,15 +118,14 @@ function chainedProcess(n, gateways, boundaryEvery) {
 			],
 		});
 		const all = [...plan.remove, ...plan.keptModified];
-		for (const unsafe of ['../x', '/abs', 'C:/x', '.git/config']) {
+		// '../x' and '.git/config' are asserted in test-workflow-tree-redesign.cjs; only the absolute forms are added here.
+		for (const unsafe of ['/abs', 'C:/x']) {
 			assert.ok(!all.includes(unsafe), `WF-001 #1: unsafe path ${JSON.stringify(unsafe)} is dropped from the plan`);
 		}
 		assert.deepStrictEqual(plan.keptModified, ['bpmn/edited.bpmn20.xml', 'bpmn/unpushed.bpmn20.xml'],
 			'WF-001 #1: modified and unpushed files go to keptModified');
-		assert.ok(plan.remove.includes('mod/target/A.class'), 'WF-001 #1: ignored target/ output is removed');
-		assert.ok(!plan.remove.includes('.env'), 'WF-001 #1: an ignored .env stays');
-		assert.ok(plan.remove.includes('bpmn/repo.bpmn20.baseline.xml'), 'WF-001 #1: a baseline goes with its removed BPMN');
-		assert.ok(!plan.remove.includes('bpmn/edited.bpmn20.baseline.xml'), 'WF-001 #1: the baseline of a kept BPMN stays');
+		// Build output, .env and baseline pairing are asserted in test-workflow-tree-redesign.cjs and
+		// pinned together by the exact list below.
 		assert.deepStrictEqual(plan.remove, ['bpmn/repo.bpmn20.baseline.xml', 'bpmn/repo.bpmn20.xml', 'mod/target/A.class', 'pom.xml'],
 			'WF-001 #1: exactly the clean tracked files, their baselines and build output are removed');
 	}

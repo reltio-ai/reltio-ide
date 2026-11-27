@@ -2,7 +2,7 @@
   "all": true,
   "exclude-after-remap": true,
   "src": ["src"],
-  "exclude": ["src/webview/**", "scripts/**", "dist/**"],
+  "exclude": ["src/webview/**", "src/model/types.ts", "scripts/**", "dist/**"],
   "reporter": ["text-summary", "json-summary"],
   "reports-dir": "coverage",
   "clean": true
