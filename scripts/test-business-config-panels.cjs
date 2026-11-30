@@ -244,7 +244,7 @@ async function testEntityDetailEscaping() {
 }
 
 /**
- * BIZCFG-010 #1b - SKIPPED, product gap.
+ * BIZCFG-010 #1b - SKIPPED, product gap, tracked as RP-195045.
  *
  * The page script embeds `JSON.stringify(JSON.stringify(entity))` straight into the HTML. That does
  * not escape `</script>`, so a tenant value containing it closes the script block early and the rest
@@ -254,7 +254,7 @@ async function testEntityDetailEscaping() {
  *
  * `BIZCFG_010_1B=1 node scripts/test-business-config-panels.cjs` runs the check and shows it failing.
  * Once the embed escapes `<` (for example as `\u003c`), delete the environment guard below so the
- * check runs on every gate.
+ * check runs on every gate. Delete the guard in the same PR that closes RP-195045.
  */
 async function testEntityDetailScriptEmbedding() {
 	if (process.env.BIZCFG_010_1B !== '1') return;
