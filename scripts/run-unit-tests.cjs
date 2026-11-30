@@ -74,6 +74,7 @@ const SCRIPTS = [
 	'test-workflow-bpmn-panel.cjs',
 	'test-workflow-inspector.cjs',
 	'test-workflow-repo-java-discovery.cjs',
+	'test-workflow-repo-safety.cjs',
 	'test-workflow-skills-library.cjs',
 	'test-workflow-skills-sync.cjs',
 	'test-workflow-tree-redesign.cjs',

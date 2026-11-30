@@ -15,6 +15,7 @@
  *               #4 Find references from a definition or from a reference, with and without the
  *                  declaration.
  *               #5 Document links: one per reference, covering the text between the quotes.
+ *               #6 Each completion scope keeps only the definition URIs of its kind.
  */
 const assert = require('assert');
 const vscode = require('./lib/vscode-stub.cjs');
@@ -365,6 +366,44 @@ function testDocumentLinks() {
 	}
 }
 
+/** BIZCFG-014 #6: one row per scope; a URI of the wrong kind in the list must be dropped. */
+function testScopeFilter() {
+	const { filterDefinitionUris } = importDist('navigation/uriCompletionFilter');
+	const defs = [
+		'configuration/entityTypes/Org',
+		'configuration/entityTypes/Org/attributes/Name',
+		'configuration/entityTypes/Person/attributes/Name',
+		'configuration/relationTypes/Employs',
+		'configuration/attributeTypes/Shared',
+		'configuration/sources/CRM',
+		'configuration/entityTypes/Org/matchGroups/Strict',
+		'configuration/survivorshipStrategies/Recent',
+		'configuration/entityTypes/Org/cleanse/Mapping1',
+		'configuration/_vertical/health',
+		'configuration/roles/Admin',
+	];
+	const rows = [
+		['entityType', undefined, ['configuration/entityTypes/Org']],
+		['relationType', undefined, ['configuration/relationTypes/Employs']],
+		['attributeUnderEntity', 'configuration/entityTypes/Org', ['configuration/entityTypes/Org/attributes/Name']],
+		['attributeUnderEntity', undefined, ['configuration/entityTypes/Org/attributes/Name', 'configuration/entityTypes/Person/attributes/Name']],
+		['attributePath', undefined, ['configuration/entityTypes/Org/attributes/Name', 'configuration/entityTypes/Person/attributes/Name']],
+		['source', undefined, ['configuration/sources/CRM']],
+		['matchGroup', undefined, ['configuration/entityTypes/Org/matchGroups/Strict']],
+		['survivorshipStrategy', undefined, ['configuration/survivorshipStrategies/Recent']],
+		['cleanseMapping', undefined, ['configuration/entityTypes/Org/cleanse/Mapping1']],
+		['extendsType', undefined, ['configuration/entityTypes/Org', 'configuration/relationTypes/Employs', 'configuration/attributeTypes/Shared']],
+		['verticalReference', undefined, ['configuration/_vertical/health']],
+		['role', undefined, ['configuration/roles/Admin']],
+		['anyDefinition', undefined, defs],
+		['somethingNew', undefined, defs],
+	];
+	for (const [scope, entityUri, expected] of rows) {
+		assert.deepStrictEqual(filterDefinitionUris(defs, scope, entityUri), expected, `BIZCFG-014 #6: scope ${scope}${entityUri ? ' under an entity type' : ''} keeps only its own kind`);
+	}
+	assert.notStrictEqual(filterDefinitionUris(defs, 'anyDefinition', undefined), defs, 'BIZCFG-014 #6: the unfiltered list is a copy, so a caller cannot change the index');
+}
+
 (async () => {
 	testCompletionGuards();
 	testCompletionContent();
@@ -372,6 +411,7 @@ function testDocumentLinks() {
 	testDefinitionProvider();
 	testReferenceProvider();
 	testDocumentLinks();
+	testScopeFilter();
 	console.log('test-business-config-navigation-providers: OK');
 })().catch(e => {
 	console.error(e);

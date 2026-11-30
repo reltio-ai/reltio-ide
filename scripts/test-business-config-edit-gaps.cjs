@@ -5,7 +5,7 @@
  *
  * Tier A: the tree "Add ..." / "Insert ..." commands that test-business-configuration.cjs does
  * not drive, run on an in-memory document, plus `revealInEditor`.
- *   BIZCFG-015  #1 addGroupingType / addGraphType / addHierarchyType / addInteractionType /
+ *   BIZCFG-015  #1 addRelationType / addGroupingType / addGraphType / addHierarchyType / addInteractionType /
  *                  addSource append one skeleton to an existing array and create the array when the
  *                  document lacks it; every other byte of the document is kept.
  *               #2 insertSurvivorshipGroup (entity and relation type) and insertCleanseConfig add
@@ -14,7 +14,7 @@
  *                  unsupported node type is refused.
  *               #4 insertIntoArray refuses a missing array that is not creatable, a target that is
  *                  not an array, and a root that is not an object, with an error and no edit.
- *               #5 insertIntoArray into an empty array into tab- and 4-space-indented documents yields valid JSON with the item inserted (invariants only, not exact whitespace).
+ *               #5 insertIntoArray into an empty array in tab- and 4-space-indented documents\n *                  yields valid JSON with the item inserted (invariants only, not exact whitespace).
  *   BIZCFG-016  revealInEditor does nothing without an AST or for an unknown path, and otherwise
  *               selects and reveals the node and clears the highlight after the timeout.
  */
@@ -164,6 +164,7 @@ function reset() {
 
 async function testAddRootCommands() {
 	const cases = [
+		['relationTypes', 'RelationType', edits.addRelationType, e => assert.ok('startObject' in e && 'endObject' in e, 'BIZCFG-015 #1: relation skeleton has both objects')],
 		['groupingTypes', 'GroupingType', edits.addGroupingType, e => assert.ok('members' in e, 'BIZCFG-015 #1: grouping skeleton has members')],
 		['graphTypes', 'GraphType', edits.addGraphType, e => assert.ok('relationshipTypeURIs' in e, 'BIZCFG-015 #1: graph skeleton has relationshipTypeURIs')],
 		['hierarchyTypes', 'HierarchyType', edits.addHierarchyType, e => assert.ok('allowedEntityTypes' in e, 'BIZCFG-015 #1: hierarchy skeleton has allowedEntityTypes')],
