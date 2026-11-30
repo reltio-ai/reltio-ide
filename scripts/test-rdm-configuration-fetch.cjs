@@ -13,12 +13,13 @@
  *
  * Source-text checks: the RDM flows live in closures inside activate() in extension.ts, so they
  * cannot be called directly. The text checks that remain guard rules where a regression loses
- * data or leaks state (a 403 stays quiet, connect flows keep local edits, a Git-workspace
- * placeholder is never used as a session, a sign-out forgets cached RDM addresses). Structure
- * checks (queue shape, helper names, call counts) were removed because a harmless refactor
- * broke them. Real behavior coverage of those flows is in test-rdm-commands.cjs, which drives
- * activate() through scripts/lib/activation-harness.cjs; add new checks there rather than
- * extending the text checks.
+ * data or leaks state (connect flows keep local edits, a Git-workspace placeholder is never used
+ * as a session, a sign-out forgets cached RDM addresses), and that a command the user ran
+ * explains a 403. Structure checks (queue shape, helper names, call counts) were removed because
+ * a harmless refactor broke them, and the check that a 403 on fetch and connect stays quiet was
+ * replaced by RDM-013 #1. Real behavior coverage of those flows is in test-rdm-commands.cjs,
+ * which drives activate() through scripts/lib/activation-harness.cjs; add new checks there
+ * rather than extending the text checks.
  *
  * RDM configurations vary per tenant. Assertions here are derived from whatever
  * the fixture contains rather than from hard-coded identifiers or counts, so a
@@ -275,21 +276,16 @@ assert.ok(
 // accounts outside *.reltio.com; whether this per-tenant endpoint does is open)
 // ---------------------------------------------------------------------------
 
-// Tier B: the fetch chain runs on every Get Configuration and every connect flow, so a 403
-// must end it quietly, like a tenant without RDM, before any error message is shown.
+// The fetch chain runs on every Get Configuration and every connect flow, so a 403 ends it
+// quietly, with one line to the output channel: RDM-013 #1 in test-rdm-commands.cjs.
+// Tier B: the resolver serves commands the user ran (Get Lookup Values, Add Value, Apply RDM),
+// so it explains a 403.
 const extSource = fs.readFileSync(path.join(repoRoot, 'src', 'extension.ts'), 'utf8').replace(/\r\n/g, '\n');
 const sliceFn = (name, end) => {
 	const start = extSource.indexOf(`async function ${name}(`);
 	assert.ok(start >= 0, `${name} must exist`);
 	return extSource.slice(start, extSource.indexOf(end, start));
 };
-const chain = sliceFn('writeRdmFromApi', 'extractRdmConfig(physical)');
-const forbidden = chain.search(/statusCode === 403\)\s*\{\s*logRdm\([\s\S]*?\);\s*return 'none';/);
-assert.ok(forbidden >= 0, "writeRdmFromApi treats a 403 as 'none', after one line to the output channel");
-assert.ok(forbidden < chain.indexOf('showErrorMessage'), 'the 403 returns before any error message');
-assert.ok(/logRdm\(\s*`[^`]*HTTP 403/.test(chain), 'the logged line says why RDM is missing, so support can tell it from "no RDM"');
-
-// The resolver serves commands the user ran (Get Lookup Values, Add Value, Apply RDM), so it explains a 403.
 const resolver = sliceFn('resolveRdmServiceUri', 'extractRdmConfig(physical)');
 assert.ok(/statusCode === 403/.test(resolver) && /HTTP 403/.test(resolver), 'resolveRdmServiceUri explains a 403');
 
