@@ -376,6 +376,7 @@ function testScopeFilter() {
 		'configuration/relationTypes/Employs',
 		'configuration/attributeTypes/Shared',
 		'configuration/sources/CRM',
+		'configuration/other/sources/Elsewhere',
 		'configuration/entityTypes/Org/matchGroups/Strict',
 		'configuration/survivorshipStrategies/Recent',
 		'configuration/entityTypes/Org/cleanse/Mapping1',
