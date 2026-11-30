@@ -22,6 +22,8 @@ const assert = require('assert');
 const h = require('./lib/activation-harness.cjs');
 const { rec, activateWith, flush, enc, TokenStore, MultiTenantTreeProvider } = h;
 const { importDist } = require('./lib/import-dist.cjs');
+const { runAsyncTests } = require('./lib/run-async-tests.cjs');
+const { installDialogs } = require('./lib/dialog-doubles.cjs');
 const vscode = require('./lib/vscode-stub.cjs');
 
 const { SessionStore } = importDist('api/sessionStore');
@@ -33,18 +35,12 @@ const OTHER = 'tst-02.reltio.com';
 const pathIn = (host, ...rest) => ['/ws', host === HOST ? 'tst-01' : 'tst-02', ...rest].join('/');
 
 let mem;
-let answers = [];
-let warnings = [];
 let treeCalls = [];
 let sessionCleared = [];
 let refreshDeleted = [];
 let clientDeleted = [];
 
-vscode.window.showWarningMessage = async (message, ...rest) => {
-	const modal = rest[0] && typeof rest[0] === 'object' ? rest[0].modal === true : false;
-	warnings.push({ message, modal, buttons: rest.filter(x => typeof x === 'string') });
-	return answers.shift();
-};
+const d = installDialogs(vscode);
 const realRemoveTenant = MultiTenantTreeProvider.prototype.removeTenant;
 MultiTenantTreeProvider.prototype.removeTenant = function removeTenant(env, tenant) {
 	treeCalls.push(['tenant', env, tenant]);
@@ -68,8 +64,7 @@ OAuthCredentialsStore.prototype.deleteClientCredentials = async function deleteC
 };
 
 async function start() {
-	answers = [];
-	warnings = [];
+	d.reset();
 	treeCalls = [];
 	sessionCleared = [];
 	refreshDeleted = [];
@@ -99,12 +94,12 @@ async function testRemoveTenant() {
 
 	await run('removeTenant', tenantNode(HOST, 't1'));
 	await flush();
-	assert.strictEqual(warnings.length, 1, 'TREE-021 #1: remove asks once');
-	assert.strictEqual(warnings[0].modal, true, 'TREE-021 #1: the question is modal');
-	assert.ok(warnings[0].message.includes('t1') && warnings[0].message.includes(HOST), 'TREE-021 #1: it names the tenant and the environment');
+	assert.strictEqual(d.warnings.length, 1, 'TREE-021 #1: remove asks once');
+	assert.strictEqual(d.warnings[0].modal, true, 'TREE-021 #1: the question is modal');
+	assert.ok(d.warnings[0].message.includes('t1') && d.warnings[0].message.includes(HOST), 'TREE-021 #1: it names the tenant and the environment');
 	assert.ok(exists(file) && treeCalls.length === 0, 'TREE-021 #1: closing the dialog deletes nothing and does not touch the tree');
 
-	answers = ['Remove'];
+	d.answers = ['Remove'];
 	await run('removeTenant', tenantNode(HOST, 't1'));
 	await flush();
 	assert.ok(!exists(file), 'TREE-021 #2: confirming deletes the tenant\'s files');
@@ -119,7 +114,7 @@ async function testRemoveTenant() {
 		throw new Error('disk is read-only');
 	};
 	vscode.workspace.fs.delete = mem.delete;
-	answers = ['Remove'];
+	d.answers = ['Remove'];
 	await run('removeTenant', tenantNode(HOST, 't1'));
 	await flush();
 	assert.strictEqual(rec.errors.length, 1, 'TREE-021 #3: a failed delete shows one error');
@@ -133,12 +128,12 @@ async function testRemoveEnvironment() {
 
 	await run('removeEnvironment', envNode(HOST));
 	await flush();
-	assert.strictEqual(warnings[0].modal, true, 'TREE-022 #1: remove asks with a modal');
-	assert.ok(warnings[0].message.includes(HOST), 'TREE-022 #1: it names the environment');
+	assert.strictEqual(d.warnings[0].modal, true, 'TREE-022 #1: remove asks with a modal');
+	assert.ok(d.warnings[0].message.includes(HOST), 'TREE-022 #1: it names the environment');
 	assert.ok(exists(marker), 'TREE-022 #1: closing the dialog deletes nothing');
 	assert.deepStrictEqual([sessionCleared, refreshDeleted, clientDeleted, treeCalls], [[], [], [], []], 'TREE-022 #1: and ends no session');
 
-	answers = ['Remove'];
+	d.answers = ['Remove'];
 	await run('removeEnvironment', envNode(HOST));
 	await flush();
 	assert.ok(!exists(marker) && !exists(pathIn(HOST, 't1', 'Business Config', 'BusinessConfig.json')), 'TREE-022 #2: confirming deletes the environment folder with its tenants');
@@ -151,27 +146,7 @@ async function testRemoveEnvironment() {
 	assert.deepStrictEqual(rec.errors, [], 'TREE-022 #2: no error');
 }
 
-(async () => {
-	let finished = false;
-	process.on('exit', code => {
-		if (!finished && code === 0) {
-			console.error('test-tenant-commands: exited before finishing (a pending promise)');
-			process.exitCode = 1;
-		}
-	});
-	for (const t of [testRemoveTenant, testRemoveEnvironment]) {
-		try {
-			await t();
-		} catch (e) {
-			console.error(`FAILED in ${t.name}`);
-			throw e;
-		}
-	}
-	finished = true;
-	assert.deepStrictEqual(h.unhandled, [], 'TREE-021: no unhandled rejection from any command');
-	console.log('test-tenant-commands: OK');
-	process.exit(0);
-})().catch(e => {
-	console.error(e);
-	process.exit(1);
-});
+runAsyncTests('test-tenant-commands', [
+	testRemoveTenant,
+	testRemoveEnvironment,
+], { unhandled: h.unhandled });

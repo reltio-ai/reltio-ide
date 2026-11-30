@@ -30,6 +30,7 @@ vscode.Selection = Selection;
 vscode.TextEditorRevealType = { Default: 0, InCenter: 2 };
 
 const { importDist } = require('./lib/import-dist.cjs');
+const { runAsyncTests } = require('./lib/run-async-tests.cjs');
 const { BpmnPanelManager } = importDist('workflow/bpmnPanel');
 
 const HOSTILE_PROCESS = '<script>alert(1)</script>';
@@ -297,20 +298,4 @@ function testViewScriptSafety() {
 	assert.ok(!/\.(href|src)\s*=/.test(code), 'WF-010 #6: bpmnView.ts never builds a link or source from document text');
 }
 
-let finished = false;
-process.on('exit', code => {
-	if (!finished && code === 0) {
-		console.error('test-workflow-bpmn-panel: exited before every test finished (a promise never settled)');
-		process.exitCode = 1;
-	}
-});
-
-(async () => {
-	await testPanel();
-	testViewScriptSafety();
-	finished = true;
-	console.log('test-workflow-bpmn-panel: OK');
-})().catch(e => {
-	console.error(e);
-	process.exit(1);
-});
+runAsyncTests('test-workflow-bpmn-panel', [testPanel, testViewScriptSafety]);

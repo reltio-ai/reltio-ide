@@ -42,6 +42,8 @@ if (!vscode.FileSystemError) {
 const h = require('./lib/activation-harness.cjs');
 const { rec, activateWith, flush, enc, TokenStore, MultiTenantTreeProvider } = h;
 const { importDist } = require('./lib/import-dist.cjs');
+const { runAsyncTests } = require('./lib/run-async-tests.cjs');
+const { installDialogs } = require('./lib/dialog-doubles.cjs');
 
 const adapter = importDist('api/workflowAdapterClient');
 const tokenStoreModule = importDist('api/tokenStore');
@@ -87,28 +89,11 @@ TokenStore.prototype.getToken = function getToken(environmentName) {
 	return environmentName === HOST ? token : undefined;
 };
 
-// Dialog doubles. `answers` is consumed one per warning dialog; `inputs` one per input box.
-let answers = [];
-let inputs = [];
-let warnings = [];
-let inputBoxes = [];
-let onWarn;
+// Dialogs are scripted: see scripts/lib/dialog-doubles.cjs.
+const d = installDialogs(vscode);
 let shown = [];
 let deleted = [];
 let treeNotified = 0;
-
-vscode.window.withProgress = async (_options, task) => task({ report() {} });
-vscode.window.showWarningMessage = async (message, ...rest) => {
-	const modal = rest[0] && typeof rest[0] === 'object' ? rest[0].modal === true : false;
-	const buttons = rest.filter(x => typeof x === 'string');
-	warnings.push({ message, modal, buttons });
-	if (onWarn) await onWarn(warnings.length);
-	return answers.shift();
-};
-vscode.window.showInputBox = async options => {
-	inputBoxes.push(options);
-	return inputs.shift();
-};
 vscode.window.showTextDocument = async doc => {
 	shown.push(String(doc.uri.fsPath));
 	return {};
@@ -133,11 +118,7 @@ async function start({ deployed = [], local = {}, baselines = {}, server = {} } 
 	deploys = [];
 	deployImpl = async () => ({});
 	token = 'tok-ABC';
-	answers = [];
-	inputs = [];
-	warnings = [];
-	inputBoxes = [];
-	onWarn = undefined;
+	d.reset();
 	shown = [];
 	deleted = [];
 	treeNotified = 0;
@@ -190,13 +171,13 @@ async function testDeployReplacingLiveAsksFirst() {
 
 	await run('deployWorkflow', clickDefinition('wfA'));
 	await flush();
-	assert.strictEqual(warnings.length, 1, 'WF-014 #1: replacing a live workflow asks once, even for the owner\'s own click');
-	assert.strictEqual(warnings[0].modal, true, 'WF-014 #1: the question is modal');
-	assert.strictEqual(warnings[0].buttons.length, 1, 'WF-014 #1: it offers one action; closing the dialog is the refusal');
+	assert.strictEqual(d.warnings.length, 1, 'WF-014 #1: replacing a live workflow asks once, even for the owner\'s own click');
+	assert.strictEqual(d.warnings[0].modal, true, 'WF-014 #1: the question is modal');
+	assert.strictEqual(d.warnings[0].buttons.length, 1, 'WF-014 #1: it offers one action; closing the dialog is the refusal');
 	assert.deepStrictEqual(deploys, [], 'WF-014 #1: refusing sends nothing to the tenant');
 	assert.strictEqual(fileOf(mem, pathOf('wfA')), text, 'WF-014 #1: refusing leaves the local file as it was');
 
-	answers = [warnings[0].buttons[0]];
+	d.answers = [d.warnings[0].buttons[0]];
 	await run('deployWorkflow', clickDefinition('wfA'));
 	await flush();
 	assert.strictEqual(deploys.length, 1, 'WF-014 #1: confirming deploys exactly once');
@@ -212,7 +193,7 @@ async function testDeployRefusesUndownloaded() {
 	await run('deployWorkflow', clickDefinition('wfA', 'none'));
 	await flush();
 	assert.strictEqual(rec.errors.length, 1, 'WF-014 #2: a definition that was never downloaded is refused with one error');
-	assert.deepStrictEqual([warnings.length, deploys.length], [0, 0], 'WF-014 #2: no dialog and no upload');
+	assert.deepStrictEqual([d.warnings.length, deploys.length], [0, 0], 'WF-014 #2: no dialog and no upload');
 }
 
 async function testDeployNewIdNeedsNoSecondModal() {
@@ -220,7 +201,7 @@ async function testDeployNewIdNeedsNoSecondModal() {
 	await start({ deployed: [def('wfA')], local: { fresh: text }, server: { fresh: xmlFor('fresh', '<!-- re-serialised -->') } });
 	await run('deployWorkflow', draftNode('fresh'));
 	await flush();
-	assert.strictEqual(warnings.length, 0, 'WF-014 #3: a click that deploys a new id adds no second modal');
+	assert.strictEqual(d.warnings.length, 0, 'WF-014 #3: a click that deploys a new id adds no second modal');
 	assert.strictEqual(deploys.length, 1, 'WF-014 #3: the draft is uploaded');
 	assert.strictEqual(deploys[0].xml, text, 'WF-014 #3: the uploaded XML is the file');
 	assert.strictEqual(fileOf(mem, baselineOf('fresh')), xmlFor('fresh', '<!-- re-serialised -->'), 'WF-014 #3: the baseline is the server\'s copy, not what was uploaded');
@@ -231,8 +212,8 @@ async function testDeployFromAgentAlwaysAsks() {
 	await start({ deployed: [], local: { fresh: xmlFor('fresh') } });
 	await run('deployWorkflow', { ...ARGS, processId: 'fresh' });
 	await flush();
-	assert.strictEqual(warnings.length, 1, 'WF-014 #4: an agent call asks even for a new id');
-	assert.strictEqual(warnings[0].modal, true, 'WF-014 #4: the question is modal');
+	assert.strictEqual(d.warnings.length, 1, 'WF-014 #4: an agent call asks even for a new id');
+	assert.strictEqual(d.warnings[0].modal, true, 'WF-014 #4: the question is modal');
 	assert.deepStrictEqual(deploys, [], 'WF-014 #4: declining sends nothing');
 
 	await run('deployWorkflow', { ...ARGS, processId: 'missing' });
@@ -245,32 +226,32 @@ async function testDeployAsksAgainWhenTenantMoved() {
 	const text = xmlFor('wfA', '<!-- mine -->');
 	await start({ deployed: [def('wfA')], local: { wfA: text }, baselines: { wfA: xmlFor('wfA') }, server: { wfA: '<definitions><process id="wfA" name="changed by a colleague"/></definitions>' } });
 	// First modal: replaces a live workflow. Second: the tenant changed since the last fetch.
-	answers = ['x', undefined];
+	d.answers = ['x', undefined];
 	await run('deployWorkflow', clickDefinition('wfA'));
 	await flush();
-	assert.strictEqual(warnings.length, 2, 'WF-014 #5: a changed tenant asks a second question');
-	assert.deepStrictEqual(warnings[1].buttons.slice().sort(), ['Deploy anyway', 'Review changes'], 'WF-014 #5: it offers review or deploy anyway');
+	assert.strictEqual(d.warnings.length, 2, 'WF-014 #5: a changed tenant asks a second question');
+	assert.deepStrictEqual(d.warnings[1].buttons.slice().sort(), ['Deploy anyway', 'Review changes'], 'WF-014 #5: it offers review or deploy anyway');
 	assert.deepStrictEqual(deploys, [], 'WF-014 #5: cancelling it sends nothing');
 
 	await start({ deployed: [def('wfA')], local: { wfA: text }, baselines: { wfA: xmlFor('wfA') }, server: { wfA: '<definitions><process id="wfA" name="changed by a colleague"/></definitions>' } });
-	answers = ['x', 'Deploy anyway'];
+	d.answers = ['x', 'Deploy anyway'];
 	await run('deployWorkflow', clickDefinition('wfA'));
 	await flush();
 	assert.strictEqual(deploys.length, 1, 'WF-014 #5: "Deploy anyway" deploys');
 
 	await start({ deployed: [def('wfA')], local: { wfA: text }, baselines: { wfA: xmlFor('wfA') }, server: { wfA: '<definitions><process id="wfA" name="changed by a colleague"/></definitions>' } });
-	answers = ['x', 'Review changes', undefined];
+	d.answers = ['x', 'Review changes', undefined];
 	await run('deployWorkflow', clickDefinition('wfA'));
 	await flush();
 	assert.ok(rec.executed.some(c => c[0] === 'vscode.diff'), 'WF-014 #5: "Review changes" opens the diff');
-	assert.strictEqual(warnings.length, 3, 'WF-014 #5: and then asks for a final confirmation');
+	assert.strictEqual(d.warnings.length, 3, 'WF-014 #5: and then asks for a final confirmation');
 	assert.deepStrictEqual(deploys, [], 'WF-014 #5: declining the final confirmation sends nothing');
 }
 
 async function testDeployRefusesIdChangedAfterConfirmation() {
 	await start({ deployed: [def('wfA')], local: { wfA: xmlFor('wfA') } });
-	answers = ['x'];
-	onWarn = async () => {
+	d.answers = ['x'];
+	d.onWarn = async () => {
 		await mem.writeFile(pathOf('wfA'), enc(xmlFor('other')));
 	};
 	await run('deployWorkflow', clickDefinition('wfA'));
@@ -310,7 +291,7 @@ async function testDeployNeedsAConnectedTenant() {
 
 async function testNewDraftWritesSkeleton() {
 	await start({ deployed: [def('wfA')], local: { taken: xmlFor('taken') } });
-	inputs = ['myFlow'];
+	d.inputs = ['myFlow'];
 	await run('newWorkflowDraft', { ...ARGS, displayName: 'My flow' });
 	await flush();
 	const written = fileOf(mem, pathOf('myFlow'));
@@ -321,7 +302,7 @@ async function testNewDraftWritesSkeleton() {
 	assert.ok(treeNotified >= 1, 'WF-015 #1: the tree is told');
 	noError('WF-015 #1: no error');
 
-	const validate = inputBoxes[0].validateInput;
+	const validate = d.inputBoxes[0].validateInput;
 	assert.ok(validate(''), 'WF-015 #2: an empty id is rejected');
 	assert.ok(validate('1bad id!'), 'WF-015 #2: an invalid id is rejected');
 	assert.ok(validate('taken'), 'WF-015 #2: the id of an existing draft is rejected');
@@ -331,34 +312,34 @@ async function testNewDraftWritesSkeleton() {
 
 async function testNewDraftDeployedIdNeedsConfirmation() {
 	await start({ deployed: [def('wfA'), def('builtin', true)] });
-	inputs = ['wfA'];
+	d.inputs = ['wfA'];
 	await run('newWorkflowDraft', { ...ARGS, displayName: 'x' });
 	await flush();
-	assert.strictEqual(warnings.length, 1, 'WF-015 #3: a deployed id asks first');
-	assert.strictEqual(warnings[0].modal, true, 'WF-015 #3: the question is modal');
+	assert.strictEqual(d.warnings.length, 1, 'WF-015 #3: a deployed id asks first');
+	assert.strictEqual(d.warnings[0].modal, true, 'WF-015 #3: the question is modal');
 	// Opening the list downloaded the deployed copy (WF-008); a new draft must never replace it.
 	assert.strictEqual(fileOf(mem, pathOf('wfA')), xmlFor('wfA'), 'WF-015 #3: refusing leaves the downloaded copy as it was');
 	noError('WF-015 #3: refusing shows no error');
 
-	inputs = ['builtin'];
-	answers = ['Use this ID anyway'];
+	d.inputs = ['builtin'];
+	d.answers = ['Use this ID anyway'];
 	await run('newWorkflowDraft', { ...ARGS, displayName: 'x' });
 	await flush();
 	assert.strictEqual(fileOf(mem, pathOf('builtin')), xmlFor('builtin'), 'WF-015 #3: even when confirmed, the downloaded copy is not overwritten by the new draft');
 	assert.ok(rec.errors.length >= 1, 'WF-015 #3: and the user is told');
 
 	// An id supplied by an agent goes through the same prompt and the same check.
-	warnings.length = 0;
-	inputs = ['wfA'];
+	d.warnings.length = 0;
+	d.inputs = ['wfA'];
 	await run('newWorkflowDraft', { ...ARGS, processId: 'wfA', displayName: 'x' });
 	await flush();
-	assert.strictEqual(warnings.length, 1, 'WF-015 #3: a supplied id is checked too');
-	assert.strictEqual(inputBoxes[inputBoxes.length - 1].value, 'wfA', 'WF-015 #3: it is pre-filled, not trusted');
+	assert.strictEqual(d.warnings.length, 1, 'WF-015 #3: a supplied id is checked too');
+	assert.strictEqual(d.inputBoxes[d.inputBoxes.length - 1].value, 'wfA', 'WF-015 #3: it is pre-filled, not trusted');
 }
 
 async function testNewDraftCancelAndNoOverwrite() {
 	await start({ deployed: [] });
-	inputs = [undefined];
+	d.inputs = [undefined];
 	await run('newWorkflowDraft', { ...ARGS, displayName: 'x' });
 	await flush();
 	assert.deepStrictEqual([...mem._files.keys()].filter(p => p.startsWith(BPMN_DIR)), [], 'WF-015 #4: cancelling the id prompt writes nothing');
@@ -366,7 +347,7 @@ async function testNewDraftCancelAndNoOverwrite() {
 
 	const original = xmlFor('exist', '<!-- keep me -->');
 	await start({ deployed: [], local: { exist: original } });
-	inputs = ['exist'];
+	d.inputs = ['exist'];
 	await run('newWorkflowDraft', { ...ARGS, displayName: 'x' });
 	await flush();
 	assert.strictEqual(fileOf(mem, pathOf('exist')), original, 'WF-015 #5: an existing draft is never overwritten, even if the prompt let the id through');
@@ -379,10 +360,10 @@ async function testDuplicateCopiesUnderNewId() {
 	const source = drafts.buildBpmnSkeleton('wfA', 'Approval');
 	await start({ deployed: [def('wfA')], server: { wfA: source }, local: { wfA: xmlFor('wfA', '<!-- my local edit -->') } });
 	await listDeployed();
-	inputs = ['wfACopy'];
+	d.inputs = ['wfACopy'];
 	await run('duplicateWorkflowDraft', { ...ARGS, sourceProcessId: 'wfA', displayName: 'Approval (copy)' });
 	await flush();
-	assert.strictEqual(inputBoxes[0].value, 'wfACopy', 'WF-016 #1: the id defaults to "<type>Copy", never the original id');
+	assert.strictEqual(d.inputBoxes[0].value, 'wfACopy', 'WF-016 #1: the id defaults to "<type>Copy", never the original id');
 	const copy = fileOf(mem, pathOf('wfACopy'));
 	assert.strictEqual(idInside(copy), 'wfACopy', 'WF-016 #1: the copy carries the new id');
 	assert.ok(!/\bid="wfA"/.test(copy), 'WF-016 #1: nothing in the copy still names the original id');
@@ -395,7 +376,7 @@ async function testDuplicateFailuresWriteNothing() {
 	await start({ deployed: [def('wfA')], server: { wfA: drafts.buildBpmnSkeleton('wfA', 'A') } });
 	await listDeployed();
 	serverXmlFails = true;
-	inputs = ['wfACopy'];
+	d.inputs = ['wfACopy'];
 	await run('duplicateWorkflowDraft', { ...ARGS, sourceProcessId: 'wfA', displayName: 'x' });
 	await flush();
 	assert.ok(rec.errors.length >= 1, 'WF-016 #2: a failed fetch reports an error');
@@ -403,7 +384,7 @@ async function testDuplicateFailuresWriteNothing() {
 
 	await start({ deployed: [def('wfA')], server: { wfA: '<definitions></definitions>' } });
 	await listDeployed();
-	inputs = ['wfACopy'];
+	d.inputs = ['wfACopy'];
 	await run('duplicateWorkflowDraft', { ...ARGS, sourceProcessId: 'wfA', displayName: 'x' });
 	await flush();
 	assert.ok(rec.errors.length >= 1, 'WF-016 #2: a source with no <process> reports an error');
@@ -416,10 +397,10 @@ async function testDeleteDraftNeedsConfirmation() {
 	await start({ local: { one: xmlFor('one'), two: xmlFor('two') } });
 	await run('deleteWorkflowDraft', draftNode('one'));
 	await flush();
-	assert.strictEqual(warnings[0].modal, true, 'WF-017 #1: delete asks with a modal');
+	assert.strictEqual(d.warnings[0].modal, true, 'WF-017 #1: delete asks with a modal');
 	assert.deepStrictEqual(deleted, [], 'WF-017 #1: closing the dialog deletes nothing');
 
-	answers = ['Delete'];
+	d.answers = ['Delete'];
 	await run('deleteWorkflowDraft', draftNode('one'));
 	await flush();
 	assert.deepStrictEqual(deleted, [{ path: pathOf('one'), useTrash: true }], 'WF-017 #2: confirming moves only that file to the trash');
@@ -433,61 +414,37 @@ async function testDiscardRestoresBaseline() {
 	await start({ deployed: [def('wfA')], local: { wfA: xmlFor('wfA', '<!-- edit -->') }, baselines: { wfA: base } });
 	await run('discardWorkflowBpmnChanges', clickDefinition('wfA', 'changed'));
 	await flush();
-	assert.strictEqual(warnings[0].modal, true, 'WF-017 #1: discard asks with a modal');
+	assert.strictEqual(d.warnings[0].modal, true, 'WF-017 #1: discard asks with a modal');
 	assert.strictEqual(fileOf(mem, pathOf('wfA')), xmlFor('wfA', '<!-- edit -->'), 'WF-017 #1: closing the dialog keeps the edit');
 
-	answers = ['Discard changes'];
+	d.answers = ['Discard changes'];
 	await run('discardWorkflowBpmnChanges', clickDefinition('wfA', 'changed'));
 	await flush();
 	assert.strictEqual(fileOf(mem, pathOf('wfA')), base, 'WF-017 #3: confirming restores the baseline text');
 
 	const edited = xmlFor('wfB', '<!-- edit -->');
 	await start({ deployed: [def('wfB')], local: { wfB: edited } });
-	answers = ['Discard changes'];
+	d.answers = ['Discard changes'];
 	await run('discardWorkflowBpmnChanges', clickDefinition('wfB', 'changed'));
 	await flush();
 	assert.strictEqual(fileOf(mem, pathOf('wfB')), edited, 'WF-017 #3: with no baseline the edit is kept');
 	assert.strictEqual(rec.errors.length, 1, 'WF-017 #3: and the user is told why');
 }
 
-(async () => {
-	let finished = false;
-	process.on('exit', code => {
-		if (!finished && code === 0) {
-			console.error('test-workflow-commands: exited before finishing (a pending promise)');
-			process.exitCode = 1;
-		}
-	});
-	const tests = [
-		testDeployReplacingLiveAsksFirst,
-		testDeployRefusesUndownloaded,
-		testDeployNewIdNeedsNoSecondModal,
-		testDeployFromAgentAlwaysAsks,
-		testDeployAsksAgainWhenTenantMoved,
-		testDeployRefusesIdChangedAfterConfirmation,
-		testDeployFailureIsNotSuccess,
-		testDeployNeedsAConnectedTenant,
-		testNewDraftWritesSkeleton,
-		testNewDraftDeployedIdNeedsConfirmation,
-		testNewDraftCancelAndNoOverwrite,
-		testDuplicateCopiesUnderNewId,
-		testDuplicateFailuresWriteNothing,
-		testDeleteDraftNeedsConfirmation,
-		testDiscardRestoresBaseline,
-	];
-	for (const t of tests) {
-		try {
-			await t();
-		} catch (e) {
-			console.error(`FAILED in ${t.name}`);
-			throw e;
-		}
-	}
-	finished = true;
-	assert.deepStrictEqual(h.unhandled, [], 'WF-014: no unhandled rejection from any command');
-	console.log('test-workflow-commands: OK');
-	process.exit(0);
-})().catch(e => {
-	console.error(e);
-	process.exit(1);
-});
+runAsyncTests('test-workflow-commands', [
+	testDeployReplacingLiveAsksFirst,
+	testDeployRefusesUndownloaded,
+	testDeployNewIdNeedsNoSecondModal,
+	testDeployFromAgentAlwaysAsks,
+	testDeployAsksAgainWhenTenantMoved,
+	testDeployRefusesIdChangedAfterConfirmation,
+	testDeployFailureIsNotSuccess,
+	testDeployNeedsAConnectedTenant,
+	testNewDraftWritesSkeleton,
+	testNewDraftDeployedIdNeedsConfirmation,
+	testNewDraftCancelAndNoOverwrite,
+	testDuplicateCopiesUnderNewId,
+	testDuplicateFailuresWriteNothing,
+	testDeleteDraftNeedsConfirmation,
+	testDiscardRestoresBaseline,
+], { unhandled: h.unhandled });

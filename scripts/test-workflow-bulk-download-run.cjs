@@ -25,6 +25,7 @@ const assert = require('assert');
 const h = require('./lib/activation-harness.cjs');
 const { rec, activateWith, flush, enc, TokenStore } = h;
 const { importDist } = require('./lib/import-dist.cjs');
+const { runAsyncTests } = require('./lib/run-async-tests.cjs');
 const vscode = require('./lib/vscode-stub.cjs');
 
 const adapter = importDist('api/workflowAdapterClient');
@@ -246,26 +247,12 @@ async function testGitSourcedWorkspace() {
 	assert.strictEqual(fileOf(mem, `${BPMN_DIR}/a.bpmn20.xml`), undefined, 'WF-008 #9: and writes no BPMN');
 }
 
-let finished = false;
-process.on('exit', code => {
-	if (!finished && code === 0) {
-		console.error('test-workflow-bulk-download-run: exited before every test finished (a promise never settled)');
-		process.exitCode = 1;
-	}
-});
-
-(async () => {
-	await  testDownloadsInBackground();
-	await  testExistingFilesAreKept();
-	await  testDraftCreatedMidRun();
-	await  testFailures();
-	await  testOverlappingRefresh();
-	await  testHostileIds();
-	await  testGitSourcedWorkspace();
-	assert.deepStrictEqual(h.unhandled, [], 'WF-008: no unhandled promise rejection during any scenario');
-	finished = true;
-	console.log('test-workflow-bulk-download-run: OK');
-})().catch(e => {
-	console.error(e);
-	process.exit(1);
-});
+runAsyncTests('test-workflow-bulk-download-run', [
+	testDownloadsInBackground,
+	testExistingFilesAreKept,
+	testDraftCreatedMidRun,
+	testFailures,
+	testOverlappingRefresh,
+	testHostileIds,
+	testGitSourcedWorkspace,
+], { unhandled: h.unhandled });

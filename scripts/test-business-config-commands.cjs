@@ -28,6 +28,8 @@ const assert = require('assert');
 const h = require('./lib/activation-harness.cjs');
 const { rec, activateWith, flush, enc, TokenStore } = h;
 const { importDist } = require('./lib/import-dist.cjs');
+const { runAsyncTests } = require('./lib/run-async-tests.cjs');
+const { installDialogs } = require('./lib/dialog-doubles.cjs');
 const vscode = require('./lib/vscode-stub.cjs');
 
 const client = importDist('api/reltioClient');
@@ -54,9 +56,6 @@ let putFails = false;
 let fetches = 0;
 let token = 'tok-ABC';
 let mem;
-let answers = [];
-let warnings = [];
-let infos = [];
 
 client.fetchL3Configuration = async () => {
 	fetches++;
@@ -73,16 +72,7 @@ client.fetchTenantPhysicalConfiguration = async () => ({});
 TokenStore.prototype.getToken = function getToken(environmentName) {
 	return environmentName === HOST ? token : undefined;
 };
-vscode.window.withProgress = async (_options, task) => task({ report() {} });
-vscode.window.showWarningMessage = async (message, ...rest) => {
-	const modal = rest[0] && typeof rest[0] === 'object' ? rest[0].modal === true : false;
-	warnings.push({ message, modal, buttons: rest.filter(x => typeof x === 'string') });
-	return answers.shift();
-};
-vscode.window.showInformationMessage = async message => {
-	infos.push(message);
-	return undefined;
-};
+const d = installDialogs(vscode);
 
 async function start({ local = config('A'), baseline = config('A'), server = config('A') } = {}) {
 	remote = server;
@@ -91,9 +81,7 @@ async function start({ local = config('A'), baseline = config('A'), server = con
 	putFails = false;
 	fetches = 0;
 	token = 'tok-ABC';
-	answers = [];
-	warnings = [];
-	infos = [];
+	d.reset();
 	vscode.workspace.textDocuments = [];
 	({ mem } = await activateWith({
 		setup: async m => {
@@ -119,35 +107,35 @@ async function testApplyAsksWhenServerMatchesBaseline() {
 
 	await run('applyL3Configuration');
 	await flush();
-	assert.strictEqual(warnings.length, 1, 'BIZCFG-017 #1: apply asks once');
-	assert.strictEqual(warnings[0].modal, true, 'BIZCFG-017 #1: the question is modal');
-	assert.ok(warnings[0].buttons.includes('Yes') && warnings[0].buttons.length === 3, 'BIZCFG-017 #1: it offers Yes, view changes and do not apply');
+	assert.strictEqual(d.warnings.length, 1, 'BIZCFG-017 #1: apply asks once');
+	assert.strictEqual(d.warnings[0].modal, true, 'BIZCFG-017 #1: the question is modal');
+	assert.ok(d.warnings[0].buttons.includes('Yes') && d.warnings[0].buttons.length === 3, 'BIZCFG-017 #1: it offers Yes, view changes and do not apply');
 	assert.deepStrictEqual(puts, [], 'BIZCFG-017 #1: closing the dialog sends nothing');
 
-	answers = ["Don't apply"];
+	d.answers = ["Don't apply"];
 	await run('applyL3Configuration');
 	await flush();
 	assert.deepStrictEqual(puts, [], 'BIZCFG-017 #1: "Don\'t apply" sends nothing');
 
-	answers = ['Yes'];
+	d.answers = ['Yes'];
 	await run('applyL3Configuration');
 	await flush();
 	assert.strictEqual(puts.length, 1, 'BIZCFG-017 #2: "Yes" sends exactly one PUT');
 	assert.strictEqual(puts[0].text, local, 'BIZCFG-017 #2: the body is the saved file, byte for byte');
 	assert.strictEqual(puts[0].tenant, TENANT, 'BIZCFG-017 #2: it targets the tenant of the clicked row');
-	assert.ok(infos.some(i => /applied/i.test(i)), 'BIZCFG-017 #2: success is reported');
+	assert.ok(rec.infos.some(i => /applied/i.test(i.message)), 'BIZCFG-017 #2: success is reported');
 	assert.strictEqual(JSON.parse(fileOf(mem, BASELINE)).sources[0].label, 'A renamed', 'BIZCFG-017 #2: the baseline is refreshed from the server');
 	noError('BIZCFG-017 #2: no error');
 }
 
 async function testApplyMustReviewWhenServerMoved() {
 	await start({ local: config('mine'), server: config('theirs') });
-	answers = ['Skip'];
+	d.answers = ['Skip'];
 	await run('applyL3Configuration');
 	await flush();
-	assert.strictEqual(warnings.length, 1, 'BIZCFG-017 #3: a changed server asks');
-	assert.strictEqual(warnings[0].modal, true, 'BIZCFG-017 #3: the question is modal');
-	assert.ok(!warnings[0].buttons.includes('Yes'), 'BIZCFG-017 #3: there is no one-click "Yes" when the server moved');
+	assert.strictEqual(d.warnings.length, 1, 'BIZCFG-017 #3: a changed server asks');
+	assert.strictEqual(d.warnings[0].modal, true, 'BIZCFG-017 #3: the question is modal');
+	assert.ok(!d.warnings[0].buttons.includes('Yes'), 'BIZCFG-017 #3: there is no one-click "Yes" when the server moved');
 	assert.deepStrictEqual(puts, [], 'BIZCFG-017 #3: skipping sends nothing');
 	assert.ok(!rec.executed.some(c => c[0] === 'vscode.diff'), 'BIZCFG-017 #3: skipping opens no diff');
 
@@ -156,7 +144,7 @@ async function testApplyMustReviewWhenServerMoved() {
 	assert.deepStrictEqual(puts, [], 'BIZCFG-017 #3: closing the dialog sends nothing');
 	assert.ok(!rec.executed.some(c => c[0] === 'vscode.diff'), 'BIZCFG-017 #3: closing the dialog opens no diff');
 
-	answers = ['Review changes'];
+	d.answers = ['Review changes'];
 	await run('applyL3Configuration');
 	await flush();
 	assert.ok(rec.executed.some(c => c[0] === 'vscode.diff'), 'BIZCFG-017 #3: reviewing opens the remote against local diff');
@@ -183,7 +171,7 @@ async function testApplyStopsBeforeSending() {
 
 	const bad = JSON.stringify({ uri: 'configuration', sources: [{ uri: 'configuration/sources/B', label: '', abbreviation: 'B' }] }, null, 2);
 	await start({ local: bad });
-	answers = ['Yes'];
+	d.answers = ['Yes'];
 	await run('applyL3Configuration');
 	await flush();
 	assert.deepStrictEqual(puts, [], 'BIZCFG-017 #4: a source missing required fields is never sent');
@@ -199,12 +187,12 @@ async function testApplyFailureIsNotSuccess() {
 	const base = config('A');
 	await start({ local: config('mine'), baseline: base, server: base });
 	putFails = true;
-	answers = ['Yes'];
+	d.answers = ['Yes'];
 	await run('applyL3Configuration');
 	await flush();
 	assert.strictEqual(puts.length, 1, 'BIZCFG-017 #5: the PUT was attempted once');
 	assert.ok(rec.errors.length >= 1, 'BIZCFG-017 #5: a rejected apply shows an error');
-	assert.ok(!infos.some(i => /applied/i.test(i)), 'BIZCFG-017 #5: and never says "applied"');
+	assert.ok(!rec.infos.some(i => /applied/i.test(i.message)), 'BIZCFG-017 #5: and never says "applied"');
 	assert.strictEqual(fileOf(mem, BASELINE), base, 'BIZCFG-017 #5: the baseline is not moved by a failed apply');
 	assert.strictEqual(fileOf(mem, L3), config('mine'), 'BIZCFG-017 #5: the local file is untouched');
 }
@@ -218,14 +206,14 @@ async function testFetchProtectsUnappliedEdits() {
 
 	await run('fetchL3');
 	await flush();
-	assert.strictEqual(warnings.length, 1, 'BIZCFG-018 #1: unapplied local edits ask first');
-	assert.strictEqual(warnings[0].modal, true, 'BIZCFG-018 #1: the question is modal');
-	assert.ok(warnings[0].message.includes('BusinessConfig.json'), 'BIZCFG-018 #1: it names the file that would be overwritten');
-	assert.ok(warnings[0].buttons.includes('Fetch anyway'), 'BIZCFG-018 #1: it offers to fetch anyway');
+	assert.strictEqual(d.warnings.length, 1, 'BIZCFG-018 #1: unapplied local edits ask first');
+	assert.strictEqual(d.warnings[0].modal, true, 'BIZCFG-018 #1: the question is modal');
+	assert.ok(d.warnings[0].message.includes('BusinessConfig.json'), 'BIZCFG-018 #1: it names the file that would be overwritten');
+	assert.ok(d.warnings[0].buttons.includes('Fetch anyway'), 'BIZCFG-018 #1: it offers to fetch anyway');
 	assert.strictEqual(fileOf(mem, L3), edited, 'BIZCFG-018 #1: closing the dialog leaves the file as it was');
 	assert.strictEqual(fetches, 0, 'BIZCFG-018 #1: and nothing was fetched');
 
-	answers = ['Fetch anyway'];
+	d.answers = ['Fetch anyway'];
 	await run('fetchL3');
 	await flush();
 	assert.strictEqual(JSON.parse(fileOf(mem, L3)).sources[0].label, 'server copy', 'BIZCFG-018 #2: "Fetch anyway" replaces the file with the server copy');
@@ -237,7 +225,7 @@ async function testFetchRefreshesUneditedFileSilently() {
 	await start({ local: config('A'), baseline: config('A'), server: config('server copy') });
 	await run('fetchL3');
 	await flush();
-	assert.strictEqual(warnings.length, 0, 'BIZCFG-018 #3: an unedited file is refreshed with no dialog');
+	assert.strictEqual(d.warnings.length, 0, 'BIZCFG-018 #3: an unedited file is refreshed with no dialog');
 	assert.strictEqual(JSON.parse(fileOf(mem, L3)).sources[0].label, 'server copy', 'BIZCFG-018 #3: the file is the server copy');
 }
 
@@ -256,36 +244,12 @@ async function testFetchFailuresKeepTheFile() {
 	assert.deepStrictEqual([fetches, rec.errors.length], [0, 1], 'BIZCFG-018 #4: signed out fetches nothing and says so');
 }
 
-(async () => {
-	let finished = false;
-	process.on('exit', code => {
-		if (!finished && code === 0) {
-			console.error('test-business-config-commands: exited before finishing (a pending promise)');
-			process.exitCode = 1;
-		}
-	});
-	const tests = [
-		testApplyAsksWhenServerMatchesBaseline,
-		testApplyMustReviewWhenServerMoved,
-		testApplyStopsBeforeSending,
-		testApplyFailureIsNotSuccess,
-		testFetchProtectsUnappliedEdits,
-		testFetchRefreshesUneditedFileSilently,
-		testFetchFailuresKeepTheFile,
-	];
-	for (const t of tests) {
-		try {
-			await t();
-		} catch (e) {
-			console.error(`FAILED in ${t.name}`);
-			throw e;
-		}
-	}
-	finished = true;
-	assert.deepStrictEqual(h.unhandled, [], 'BIZCFG-017: no unhandled rejection from any command');
-	console.log('test-business-config-commands: OK');
-	process.exit(0);
-})().catch(e => {
-	console.error(e);
-	process.exit(1);
-});
+runAsyncTests('test-business-config-commands', [
+	testApplyAsksWhenServerMatchesBaseline,
+	testApplyMustReviewWhenServerMoved,
+	testApplyStopsBeforeSending,
+	testApplyFailureIsNotSuccess,
+	testFetchProtectsUnappliedEdits,
+	testFetchRefreshesUneditedFileSilently,
+	testFetchFailuresKeepTheFile,
+], { unhandled: h.unhandled });

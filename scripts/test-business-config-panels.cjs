@@ -26,6 +26,7 @@ vscode.Selection = Selection;
 vscode.TextEditorRevealType = { Default: 0, InCenter: 2 };
 
 const { importDist } = require('./lib/import-dist.cjs');
+const { runAsyncTests } = require('./lib/run-async-tests.cjs');
 const { installMemoryFs } = require('./lib/memory-fs.cjs');
 const { parseDocument } = importDist('parser/configParser');
 const { showEntityDetailPanel } = importDist('entityBrowser/entityDetailPanel');
@@ -528,24 +529,10 @@ async function testComputeLayout() {
 	assert.deepStrictEqual(empty, { nodes: [], edges: [] }, 'BIZCFG-010 #3: an empty graph lays out to an empty graph');
 }
 
-// An awaited promise that never settles would let Node exit 0 without running the rest: fail loudly.
-let finished = false;
-process.on('exit', code => {
-	if (!finished && code === 0) {
-		console.error('test-business-config-panels: exited before every test finished (a promise never settled)');
-		process.exitCode = 1;
-	}
-});
-
-(async () => {
-	await testEntityDetailPanel();
-	await testEntityDetailEscaping();
-	await testEntityDetailScriptEmbedding();
-	await testOntologyPanel();
-	await testComputeLayout();
-	finished = true;
-	console.log('test-business-config-panels: OK');
-})().catch(e => {
-	console.error(e);
-	process.exit(1);
-});
+runAsyncTests('test-business-config-panels', [
+	testEntityDetailPanel,
+	testEntityDetailEscaping,
+	testEntityDetailScriptEmbedding,
+	testOntologyPanel,
+	testComputeLayout,
+]);
