@@ -17,12 +17,12 @@
  *           #8 A hostile process id is never written, and nothing is written outside the folder.
  *           #9 A Git-sourced workspace (sentinel token) downloads nothing.
  *
- * The activation harness is a temporary copy of the one in the open PR that moves it to
- * `scripts/lib/activation-harness.cjs`; switch to the shared one once that has merged.
+ * The activation harness (`scripts/lib/activation-harness.cjs`) is byte-identical to the one in the
+ * open RDM PR #26, so whichever merges second adds the same file without a conflict.
  */
 const assert = require('assert');
 // Must be first: it extends the vscode stub and installs the fake clock before any dist/ import.
-const h = require('./lib/wf-activation-harness.cjs');
+const h = require('./lib/activation-harness.cjs');
 const { rec, activateWith, flush, enc, TokenStore } = h;
 const { importDist } = require('./lib/import-dist.cjs');
 const vscode = require('./lib/vscode-stub.cjs');
