@@ -149,10 +149,12 @@ async function testApplyMustReviewWhenServerMoved() {
 	assert.strictEqual(warnings[0].modal, true, 'BIZCFG-017 #3: the question is modal');
 	assert.ok(!warnings[0].buttons.includes('Yes'), 'BIZCFG-017 #3: there is no one-click "Yes" when the server moved');
 	assert.deepStrictEqual(puts, [], 'BIZCFG-017 #3: skipping sends nothing');
+	assert.ok(!rec.executed.some(c => c[0] === 'vscode.diff'), 'BIZCFG-017 #3: skipping opens no diff');
 
 	await run('applyL3Configuration');
 	await flush();
 	assert.deepStrictEqual(puts, [], 'BIZCFG-017 #3: closing the dialog sends nothing');
+	assert.ok(!rec.executed.some(c => c[0] === 'vscode.diff'), 'BIZCFG-017 #3: closing the dialog opens no diff');
 
 	answers = ['Review changes'];
 	await run('applyL3Configuration');
