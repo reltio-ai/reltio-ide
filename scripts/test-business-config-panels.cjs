@@ -392,7 +392,8 @@ async function testOntologyPanel() {
 		assert.strictEqual(mem._files.has(layoutPath), false, 'BIZCFG-010 #2: no layout file before the user moves anything');
 		const dragged = Object.fromEntries(graph.nodes.map((n, i) => [n.id, { x: 100 + i, y: 200 + i }]));
 		await handler({ type: 'savePositions', positions: dragged });
-		assert.deepStrictEqual(JSON.parse(mem._files.get(layoutPath).toString('utf-8')), { version: 1, positions: dragged }, 'BIZCFG-010 #2: savePositions writes the layout file next to the config');
+		assert.ok(mem._files.has(layoutPath), 'BIZCFG-010 #2: savePositions writes the layout file next to the config');
+		assert.deepStrictEqual(JSON.parse(mem._files.get(layoutPath).toString('utf-8')), { version: 1, positions: dragged }, 'BIZCFG-010 #2: the layout file holds the dragged positions');
 
 		// A second preview of the same file restores the saved positions instead of recomputing.
 		const manager2 = new OntologyPanelManager();
