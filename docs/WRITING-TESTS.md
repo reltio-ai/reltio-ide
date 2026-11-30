@@ -1,4 +1,4 @@
-# Writing tests for a feature
+| `dialog-doubles.cjs` | Scripted `showWarningMessage` / `showInputBox` / `withProgress` for tests that run a real command from `activate()`; assert on `modal` and `buttons`, not on message text || `run-async-tests.cjs` | Runs async tests in order, names the failing one, and fails instead of exiting 0 when a promise never settles |# Writing tests for a feature
 
 The single reference for a developer or an AI agent who is building or changing a feature and needs to ship regression tests for it. Tests land in the same branch and PR as the feature. There is no separate "tests" branch.
 
