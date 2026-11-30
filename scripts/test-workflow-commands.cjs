@@ -226,7 +226,7 @@ async function testDeployAsksAgainWhenTenantMoved() {
 	const text = xmlFor('wfA', '<!-- mine -->');
 	await start({ deployed: [def('wfA')], local: { wfA: text }, baselines: { wfA: xmlFor('wfA') }, server: { wfA: '<definitions><process id="wfA" name="changed by a colleague"/></definitions>' } });
 	// First modal: replaces a live workflow. Second: the tenant changed since the last fetch.
-	d.answers = ['x', undefined];
+	d.answers = [0, undefined];
 	await run('deployWorkflow', clickDefinition('wfA'));
 	await flush();
 	assert.strictEqual(d.warnings.length, 2, 'WF-014 #5: a changed tenant asks a second question');
@@ -234,13 +234,13 @@ async function testDeployAsksAgainWhenTenantMoved() {
 	assert.deepStrictEqual(deploys, [], 'WF-014 #5: cancelling it sends nothing');
 
 	await start({ deployed: [def('wfA')], local: { wfA: text }, baselines: { wfA: xmlFor('wfA') }, server: { wfA: '<definitions><process id="wfA" name="changed by a colleague"/></definitions>' } });
-	d.answers = ['x', 'Deploy anyway'];
+	d.answers = [0, 'Deploy anyway'];
 	await run('deployWorkflow', clickDefinition('wfA'));
 	await flush();
 	assert.strictEqual(deploys.length, 1, 'WF-014 #5: "Deploy anyway" deploys');
 
 	await start({ deployed: [def('wfA')], local: { wfA: text }, baselines: { wfA: xmlFor('wfA') }, server: { wfA: '<definitions><process id="wfA" name="changed by a colleague"/></definitions>' } });
-	d.answers = ['x', 'Review changes', undefined];
+	d.answers = [0, 'Review changes', undefined];
 	await run('deployWorkflow', clickDefinition('wfA'));
 	await flush();
 	assert.ok(rec.executed.some(c => c[0] === 'vscode.diff'), 'WF-014 #5: "Review changes" opens the diff');
@@ -250,7 +250,7 @@ async function testDeployAsksAgainWhenTenantMoved() {
 
 async function testDeployRefusesIdChangedAfterConfirmation() {
 	await start({ deployed: [def('wfA')], local: { wfA: xmlFor('wfA') } });
-	d.answers = ['x'];
+	d.answers = [0];
 	d.onWarn = async () => {
 		await mem.writeFile(pathOf('wfA'), enc(xmlFor('other')));
 	};
@@ -447,4 +447,4 @@ runAsyncTests('test-workflow-commands', [
 	testDuplicateFailuresWriteNothing,
 	testDeleteDraftNeedsConfirmation,
 	testDiscardRestoresBaseline,
-], { unhandled: h.unhandled });
+]);

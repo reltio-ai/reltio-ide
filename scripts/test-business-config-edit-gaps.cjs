@@ -14,7 +14,8 @@
  *                  unsupported node type is refused.
  *               #4 insertIntoArray refuses a missing array that is not creatable, a target that is
  *                  not an array, and a root that is not an object, with an error and no edit.
- *               #5 insertIntoArray into an empty array in tab- and 4-space-indented documents\n *                  yields valid JSON with the item inserted (invariants only, not exact whitespace).
+ *               #5 insertIntoArray into an empty array in tab- and 4-space-indented documents
+ *                  yields valid JSON with the item inserted (invariants only, not exact whitespace).
  *   BIZCFG-016  revealInEditor does nothing without an AST or for an unknown path, and otherwise
  *               selects and reveals the node and clears the highlight after the timeout.
  */
@@ -135,6 +136,7 @@ vscode.window.showErrorMessage = async m => {
 };
 
 const { importDist } = require('./lib/import-dist.cjs');
+const { runAsyncTests } = require('./lib/run-async-tests.cjs');
 const { parseDocument } = importDist('parser/configParser');
 const edits = importDist('commands/editCommands');
 const { revealInEditor } = importDist('commands/revealCommand');
@@ -434,15 +436,11 @@ async function testRevealInEditor() {
 	vscode.workspace.openTextDocument = originalOpen;
 }
 
-(async () => {
-	await testAddRootCommands();
-	await testInsertGroupsAndCleanse();
-	await testInsertAttributeKinds();
-	await testInsertIntoArrayGuards();
-	await testEmptyArrayIndentation();
-	await testRevealInEditor();
-	console.log('test-business-config-edit-gaps: OK');
-})().catch(e => {
-	console.error(e);
-	process.exit(1);
-});
+runAsyncTests('test-business-config-edit-gaps', [
+	testAddRootCommands,
+	testInsertGroupsAndCleanse,
+	testInsertAttributeKinds,
+	testInsertIntoArrayGuards,
+	testEmptyArrayIndentation,
+	testRevealInEditor,
+]);

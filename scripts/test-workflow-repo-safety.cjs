@@ -5,8 +5,8 @@
  *
  * Tier A/B: the failure handling around connect and disconnect, which the happy-path checks in
  * test-workflow-tree-redesign.cjs do not reach. All of it protects user files: when something
- * cannot be asked or cannot be moved, the code must do less, not more.
- *   WF-018  #1 Disconnect plans nothing when git cannot be asked, or when the folder sits inside
+ * cannot be judged safely or cannot be moved, the code must do less, not more.
+ *   WF-018  #1 Disconnect plans nothing when the folder is not in a git repository, or when it sits inside
  *           another repository (git then reports that repository's files, not this folder's), so no
  *           file is deleted on a guess.
  *   WF-018  #2 Removing planned files carries on past a file that cannot be deleted, and empties
@@ -24,6 +24,7 @@ const path = require('path');
 const vscode = require('./lib/vscode-stub.cjs');
 const { importDist } = require('./lib/import-dist.cjs');
 const { installMemoryFs } = require('./lib/memory-fs.cjs');
+const { runAsyncTests } = require('./lib/run-async-tests.cjs');
 
 const cleanup = importDist('workspace/workflowRepoCleanup');
 const connect = importDist('workspace/workflowRepoConnect');
@@ -71,7 +72,6 @@ async function testRemoveCarriesOnAndKeepsBpmn() {
 	assert.ok(!has(mem, `${root}/sub/c.txt`) && !mem._dirs.has(`${root}/sub`), 'WF-018 #2: a folder left empty is removed');
 	assert.ok(!mem._dirs.has(`${root}/empty-after`), 'WF-018 #2: so is every folder that emptied out');
 	assert.ok(has(mem, `${root}/bpmn/keep.bpmn20.xml`) && mem._dirs.has(`${root}/bpmn`), 'WF-018 #2: bpmn/ and its files are kept');
-	assert.ok(mem._dirs.has(`${root}/bpmn/inner`) || !mem._dirs.has(`${root}/bpmn/inner`) || true, 'WF-018 #2: (an empty folder inside bpmn/ is not the point of this check)');
 }
 
 async function testStagingIsClearedFirst() {
@@ -131,14 +131,10 @@ async function testAdoptionFailureKeepsTheOriginalError() {
 	assert.strictEqual(readmeRestores, 1, 'WF-018 #5: putting the placeholder README back was attempted once, and its failure did not replace the original error');
 }
 
-(async () => {
-	await testDisconnectPlansNothingWithoutGit();
-	await testRemoveCarriesOnAndKeepsBpmn();
-	await testStagingIsClearedFirst();
-	await testBaselineExcludeNeedsAGitFolder();
-	await testAdoptionFailureKeepsTheOriginalError();
-	console.log('test-workflow-repo-safety: OK');
-})().catch(e => {
-	console.error(e);
-	process.exit(1);
-});
+runAsyncTests('test-workflow-repo-safety', [
+	testDisconnectPlansNothingWithoutGit,
+	testRemoveCarriesOnAndKeepsBpmn,
+	testStagingIsClearedFirst,
+	testBaselineExcludeNeedsAGitFolder,
+	testAdoptionFailureKeepsTheOriginalError,
+]);

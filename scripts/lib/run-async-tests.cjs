@@ -6,13 +6,16 @@
  *   - names the failing test on stderr, then fails the script;
  *   - fails if the script is about to exit 0 before every test finished: an awaited promise that
  *     never settles (a fake clock, a missing answer) would otherwise let Node exit silently with 0;
- *   - with `unhandled` (the array from `activation-harness.cjs`), fails on any unhandled rejection;
+ *   - when `activation-harness.cjs` is loaded, fails on any unhandled rejection it recorded (the
+ *     array is picked up automatically; pass `{ unhandled }` only to use a different array);
  *   - prints `<name>: OK` and exits 0 when everything passed.
  */
 const assert = require('assert');
 
-function runAsyncTests(name, tests, { unhandled } = {}) {
+function runAsyncTests(name, tests, options = {}) {
 	let finished = false;
+	const harness = require.cache[require.resolve('./activation-harness.cjs')];
+	const unhandled = options.unhandled || (harness && harness.exports.unhandled);
 	process.on('exit', code => {
 		if (!finished && code === 0) {
 			console.error(`${name}: exited before every test finished (a promise never settled)`);

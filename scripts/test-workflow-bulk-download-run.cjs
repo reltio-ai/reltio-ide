@@ -26,6 +26,7 @@ const h = require('./lib/activation-harness.cjs');
 const { rec, activateWith, flush, enc, TokenStore } = h;
 const { importDist } = require('./lib/import-dist.cjs');
 const { runAsyncTests } = require('./lib/run-async-tests.cjs');
+const { installDialogs } = require('./lib/dialog-doubles.cjs');
 const vscode = require('./lib/vscode-stub.cjs');
 
 const adapter = importDist('api/workflowAdapterClient');
@@ -81,22 +82,19 @@ async function startWorkspace({ local = {}, definitionsList = [] } = {}) {
 			for (const [name, text] of Object.entries(local)) await m.writeFile(`${BPMN_DIR}/${name}`, enc(text));
 		},
 	});
-	rec.warnings.length = 0;
+	d.warnings.length = 0;
 	rec.errors.length = 0;
 	return mem;
 }
 
-/** The shared stub calls the task without a progress object; the real API passes one. */
-vscode.window.withProgress = async (_options, task) => task({ report() {} });
-
-/** The warning dialog before an overwrite: "Refresh anyway" so the run continues past it. */
-vscode.window.showWarningMessage = async (message, ...items) => {
-	rec.warnings.push({ message, items });
-	return items.includes('Refresh anyway') ? 'Refresh anyway' : undefined;
+/** The warning dialog before an overwrite is answered "Refresh anyway" so the run continues past it. */
+const d = installDialogs(vscode);
+d.onWarn = async () => {
+	d.answers = d.warnings[d.warnings.length - 1].buttons.includes('Refresh anyway') ? ['Refresh anyway'] : [];
 };
 
 const refresh = () => { return rec.commands.get('reltio.refreshWorkflows')(NODE); };
-const summaryWarnings = () => rec.warnings.filter(w => /BPMNs for/.test(w.message));
+const summaryWarnings = () => d.warnings.filter(w => /BPMNs for/.test(w.message));
 
 function gate() {
 	let release;
@@ -146,7 +144,7 @@ async function testExistingFilesAreKept() {
 	assert.ok(!calls.includes('b'), 'WF-008 #3: nothing is even fetched for a file that exists');
 	assert.strictEqual(fileOf(mem, `${BPMN_DIR}/a.bpmn20.xml`), xmlFor('a'), 'WF-008 #3: the missing ones are still downloaded (a)');
 	assert.strictEqual(fileOf(mem, `${BPMN_DIR}/c.bpmn20.xml`), xmlFor('c'), 'WF-008 #3: the missing ones are still downloaded (c)');
-	assert.ok(rec.warnings.some(w => /local changes/.test(w.message)), 'WF-008 #3: the user is warned before a refresh that could overwrite edits');
+	assert.ok(d.warnings.some(w => /local changes/.test(w.message)), 'WF-008 #3: the user is warned before a refresh that could overwrite edits');
 
 	// A baseline on its own does not count as the file being there.
 	const mem2 = await startWorkspace({ definitionsList: [def('d')], local: { 'd.bpmn20.baseline.xml': 'stale' } });
@@ -255,4 +253,4 @@ runAsyncTests('test-workflow-bulk-download-run', [
 	testOverlappingRefresh,
 	testHostileIds,
 	testGitSourcedWorkspace,
-], { unhandled: h.unhandled });
+]);

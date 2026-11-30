@@ -178,9 +178,10 @@ async function testApplyStopsBeforeSending() {
 	assert.strictEqual(rec.errors.length, 1, 'BIZCFG-017 #4: and the user is told which one');
 	assert.ok(/configuration\/sources\/B/.test(rec.errors[0].message), 'BIZCFG-017 #4: the message names the source');
 
+	rec.errors.length = 0;
 	await run('applyL3Configuration', tenantNode(false));
 	await flush();
-	assert.strictEqual(rec.errors.length, 1, 'BIZCFG-017 #4: a tenant with no local configuration is a no-op');
+	assert.deepStrictEqual([puts.length, rec.errors.length], [0, 0], 'BIZCFG-017 #4: a tenant with no local configuration is a no-op (nothing sent, no error)');
 }
 
 async function testApplyFailureIsNotSuccess() {
@@ -252,4 +253,4 @@ runAsyncTests('test-business-config-commands', [
 	testFetchProtectsUnappliedEdits,
 	testFetchRefreshesUneditedFileSilently,
 	testFetchFailuresKeepTheFile,
-], { unhandled: h.unhandled });
+]);

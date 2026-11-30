@@ -2,8 +2,10 @@
 /**
  * Stub-driven activate() harness, shared by tests that run the real compiled extension.
  *
- * Moved unchanged from test-extension-activation.cjs (RP-208563) so other areas can drive the
- * commands activate() registers. Requiring this module extends the shared vscode stub, installs
+ * Copied unchanged from PR #26 (RP-208563), which moves it out of test-extension-activation.cjs.
+ * Until #26 lands, test-extension-activation.cjs still holds its own inline copy; the file is
+ * byte-identical in both PRs, so the second to merge has no conflict here. It lets other areas
+ * drive the commands activate() registers. Requiring this module extends the shared vscode stub, installs
  * the fake clock and wraps dist/ exports as spies, exactly as that script did inline; require it
  * before any other dist/ import. `rec` is one object reset in place by activateWith(), so a
  * destructured reference stays live. Each test script runs in its own process, so these

@@ -257,7 +257,10 @@ async function testEntityDetailEscaping() {
  * check runs on every gate. Delete the guard in the same PR that closes RP-195045.
  */
 async function testEntityDetailScriptEmbedding() {
-	if (process.env.BIZCFG_010_1B !== '1') return;
+	if (process.env.BIZCFG_010_1B !== '1') {
+		console.log('SKIPPED BIZCFG-010 #1b (RP-195045): </script> in entity data breaks the page script');
+		return;
+	}
 	installFakePanels();
 	try {
 		showEntityDetailPanel({ uri: 'e/1', label: 'x', type: '</script><h2>injected</h2>' }, CONTEXT);
@@ -410,7 +413,9 @@ async function testOntologyPanel() {
 		const manager3 = new OntologyPanelManager();
 		await manager3.showPreview(document, extensionUri);
 		const recomputed = created[2].posted[0].graph;
-		assert.notDeepStrictEqual(recomputed.nodes.find(n => n.id === graph.nodes[0].id), { ...graph.nodes[0], x: 1, y: 2 }, 'BIZCFG-010 #2: an incomplete saved layout is not applied');
+		const first = recomputed.nodes.find(n => n.id === graph.nodes[0].id);
+		assert.ok(!(first.x === 1 && first.y === 2), 'BIZCFG-010 #2: an incomplete saved layout is not applied (the node is not at the saved position)');
+		assert.deepStrictEqual({ x: first.x, y: first.y }, { x: graph.nodes[0].x, y: graph.nodes[0].y }, 'BIZCFG-010 #2: the node is back at the computed layout position');
 		assert.deepStrictEqual(nodeIdsOf(recomputed), nodeIdsOf(graph), 'BIZCFG-010 #2: the graph is complete when the saved layout is incomplete');
 		manager3.dispose();
 

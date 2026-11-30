@@ -46,6 +46,7 @@ vscode.CompletionItemKind = { Reference: 17 };
 vscode.DocumentLink = DocumentLink;
 
 const { importDist } = require('./lib/import-dist.cjs');
+const { runAsyncTests } = require('./lib/run-async-tests.cjs');
 const { parseDocument } = importDist('parser/configParser');
 const { UriIndex } = importDist('navigation/uriIndex');
 const { ReltioUriCompletionProvider } = importDist('navigation/uriCompletionProvider');
@@ -405,16 +406,12 @@ function testScopeFilter() {
 	assert.notStrictEqual(filterDefinitionUris(defs, 'anyDefinition', undefined), defs, 'BIZCFG-014 #6: the unfiltered list is a copy, so a caller cannot change the index');
 }
 
-(async () => {
-	testCompletionGuards();
-	testCompletionContent();
-	testCompletionCap();
-	testDefinitionProvider();
-	testReferenceProvider();
-	testDocumentLinks();
-	testScopeFilter();
-	console.log('test-business-config-navigation-providers: OK');
-})().catch(e => {
-	console.error(e);
-	process.exit(1);
-});
+runAsyncTests('test-business-config-navigation-providers', [
+	testCompletionGuards,
+	testCompletionContent,
+	testCompletionCap,
+	testDefinitionProvider,
+	testReferenceProvider,
+	testDocumentLinks,
+	testScopeFilter,
+]);

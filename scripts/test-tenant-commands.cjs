@@ -149,4 +149,4 @@ async function testRemoveEnvironment() {
 runAsyncTests('test-tenant-commands', [
 	testRemoveTenant,
 	testRemoveEnvironment,
-], { unhandled: h.unhandled });
+]);

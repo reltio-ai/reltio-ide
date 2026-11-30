@@ -4,7 +4,9 @@
  *
  * `installDialogs(vscode)` replaces `withProgress`, `showWarningMessage` and `showInputBox` on the
  * stub and returns one state object:
- *   answers     one entry is consumed per warning dialog (`undefined` = the user closed it)
+ *   answers     one entry is consumed per warning dialog: the label of a button the dialog shows, a
+ *               number (the index of a shown button), or `undefined` (the user closed it). Any other
+ *               answer throws, so a renamed or missing button fails the test instead of passing.
  *   inputs      one entry is consumed per input box
  *   warnings    every warning dialog shown: { message, modal, buttons }
  *   inputBoxes  the options of every input box shown (so a test can call `validateInput`)
@@ -31,9 +33,18 @@ function installDialogs(vscode) {
 	vscode.window.withProgress = async (_options, task) => task({ report() {} });
 	vscode.window.showWarningMessage = async (message, ...rest) => {
 		const modal = rest[0] && typeof rest[0] === 'object' ? rest[0].modal === true : false;
-		d.warnings.push({ message, modal, buttons: rest.filter(x => typeof x === 'string') });
+		const buttons = rest.filter(x => typeof x === 'string');
+		d.warnings.push({ message, modal, buttons });
 		if (d.onWarn) await d.onWarn(d.warnings.length);
-		return d.answers.shift();
+		const answer = d.answers.shift();
+		if (typeof answer === 'number') {
+			if (!(answer in buttons)) throw new Error(`scripted answer index ${answer} but the dialog shows ${JSON.stringify(buttons)}`);
+			return buttons[answer];
+		}
+		if (answer !== undefined && !buttons.includes(answer)) {
+			throw new Error(`scripted answer ${JSON.stringify(answer)} is not one of the buttons shown: ${JSON.stringify(buttons)}`);
+		}
+		return answer;
 	};
 	vscode.window.showInputBox = async options => {
 		d.inputBoxes.push(options);
