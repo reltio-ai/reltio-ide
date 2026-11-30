@@ -1,4 +1,4 @@
-| `dialog-doubles.cjs` | Scripted `showWarningMessage` / `showInputBox` / `withProgress` for tests that run a real command from `activate()`; assert on `modal` and `buttons`, not on message text || `run-async-tests.cjs` | Runs async tests in order, names the failing one, and fails instead of exiting 0 when a promise never settles |# Writing tests for a feature
+# Writing tests for a feature
 
 The single reference for a developer or an AI agent who is building or changing a feature and needs to ship regression tests for it. Tests land in the same branch and PR as the feature. There is no separate "tests" branch.
 
@@ -42,6 +42,8 @@ Read this before writing a test. Background on the gate itself is in [ARCHITECTU
   | `vscode-stub.cjs` | The stub itself. Extend it at runtime inside your script if you need more of the API. Do not edit it. |
   | `load-canonical-fixture.cjs`, `load-sample.cjs` | Parsed fixture and sample files |
   | `memory-fs.cjs` | In-memory `vscode.workspace.fs` for code that walks directories |
+  | `dialog-doubles.cjs` | Scripted `showWarningMessage` / `showInputBox` / `withProgress` for tests that run a real command from `activate()`; assert on `modal` and `buttons`, not on message text |
+  | `run-async-tests.cjs` | Runs async tests in order, names the failing one, and fails instead of exiting 0 when a promise never settles |
   | `menu-when.cjs` | Evaluate `when` clauses from `package.json` `contributes.menus`, for menu and sub-item visibility |
   | `assert-navigation.cjs`, `assert-completion-scopes.cjs`, `assert-tree-walk.cjs`, `walk-configuration-uris.cjs` | Navigation, completion and tree self-oracles |
 
