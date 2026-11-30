@@ -12,7 +12,7 @@
 				"tree/processDefinitionRows.ts",
 				"workspace/workflow*.ts"
 			],
-			"floor": 96
+			"floor": 97
 		},
 		{
 			"name": "LCA",
@@ -87,7 +87,7 @@
 				"workspace/matchVerification.ts",
 				"api/formatJson.ts"
 			],
-			"floor": 94
+			"floor": 95
 		},
 		{
 			"name": "Common Utils",
@@ -104,7 +104,7 @@
 			"patterns": [
 				"extension.ts"
 			],
-			"floor": 31
+			"floor": 44
 		}
 	]
 }
