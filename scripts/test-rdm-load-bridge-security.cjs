@@ -18,13 +18,14 @@
  *                 functions throw.
  *          #5-#6  fetchRdmConfiguration, putRdmConfiguration, fetchRdmLookupValues and
  *                 postRdmLookupValues refuse an untrusted service host with UntrustedHostError and
- *                 no request; a trusted host receives the token, in Authorization only.
+ *                 no request; a trusted host receives one request, with the token in
+ *                 Authorization only.
  *          Removed as duplicates: #1, approval (a cancelled and an approved load are in
  *          test-rdm-lookup-csv-load.cjs, and every falsy answer takes the same branch); the
  *          outside-the-workspace and other-tenant rows of #2 (test-rdm-lookup-csv-load.cjs, which
  *          also checks the message); the look-alike hosts of #5
  *          (test-harden-reltio-client-base-url.cjs, through the same toHttpsBase); and the
- *          trusted-host URL and single request of #6 (RDM-003 #1 in test-rdm-api-client.cjs).
+ *          trusted-host URL of #6 (RDM-003 #1 in test-rdm-api-client.cjs).
  *          Not asserted: the bridge treats any truthy approval as approval (`if (!approved)`).
  *          The extension passes a strict boolean (`=== 'Load'`, asserted in
  *          test-rdm-lookup-csv-load.cjs), so this is noted for hardening, not reported as a bug.
@@ -201,8 +202,8 @@ async function withFetch(respond, fn) {
 			assert.strictEqual(run.requests.length, 0, `RDM-007 #5: ${fn} sends nothing to ${host}`);
 		}
 		const trusted = await withFetch(() => new Response('[]', { status: 200 }), () => call('https://rdm.reltio.com'));
-		// Without a request, #6 finds no header and fails on its own message.
-		const [{ url, init } = { url: '', init: { headers: {} } }] = trusted.requests;
+		assert.strictEqual(trusted.requests.length, 1, `RDM-007 #6: ${fn} sends one request`);
+		const [{ url, init }] = trusted.requests;
 		assert.strictEqual(init.headers.Authorization, `Bearer ${TOKEN}`, `RDM-007 #6: ${fn} sends the token in Authorization`);
 		const elsewhere = JSON.stringify({ url, headers: { ...init.headers, Authorization: undefined }, body: init.body });
 		assert.ok(!elsewhere.includes(TOKEN), `RDM-007 #6: ${fn} puts the token nowhere but Authorization`);

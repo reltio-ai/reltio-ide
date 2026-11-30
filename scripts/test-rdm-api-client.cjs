@@ -11,10 +11,10 @@
  *                 postRdmLookupValues and putRdmConfiguration send one request to exactly
  *                 /reltio/tenants/{id}, /configuration/{id} and /lookups/{id}[/{type}] with
  *                 encodeURIComponent, for ids holding "/", "?", "#", "%" and spaces.
- *          #4-#6  putRdmConfiguration uses PUT with Content-Type application/json, and the body is
+ *          #4-#6  putRdmConfiguration sends one PUT with Content-Type application/json, and the body is
  *                 byte-identical to the text given (custom whitespace and key order).
  *          Removed as duplicates: #2 and #3, no query or fragment and one segment per id (the
- *          exact URL in #1 already fixes both); the single PUT and its URL in #4 (#1); and the
+ *          exact URL in #1 already fixes both); the URL in #4 (#1); and the
  *          token in Authorization in #5 (RDM-007 #6 in test-rdm-load-bridge-security.cjs).
  *          Menu guard (#3 of the row): already covered by test-rdm-tree-view.cjs and
  *          test-rdm-configuration-authoring.cjs (Delete and Rename gates against every RDM
@@ -81,8 +81,8 @@ const IDS = ['a/b', 'q?x=1', 'h#frag', 'p%2F', 'with space', 'plain_Id-1'];
 	{
 		const body = '{\r\n    "tenantId" : "RdmT",\n\t"lookupTypes": [ ],\n  "a": 1 ,"Z":{"x" :null}   \n}\n';
 		const calls = await capture(() => putRdmConfiguration(SERVICE, 'RdmT', body, TOKEN));
-		// Without a request, #4 finds no method and fails on its own message.
-		const [{ init } = { init: { headers: {} } }] = calls;
+		assert.strictEqual(calls.length, 1, 'RDM-003 #4: one request');
+		const [{ init }] = calls;
 		assert.strictEqual(init.method, 'PUT', 'RDM-003 #4: the method is PUT');
 		assert.strictEqual(init.headers['Content-Type'], 'application/json', 'RDM-003 #5: Content-Type is application/json');
 		assert.strictEqual(typeof init.body, 'string', 'RDM-003 #6: the body is sent as the text given');

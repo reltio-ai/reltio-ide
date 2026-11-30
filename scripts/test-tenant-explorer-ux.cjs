@@ -23,8 +23,7 @@
  * reveals). RDM checks removed as duplicates of test-rdm-tree-view.cjs,
  * test-rdm-configuration-authoring.cjs and test-rdm-lookup-values.cjs: TREE-013 #3b (RDM menus,
  * also pinned exactly by TREE-013 #8), the group's label and expand state, the unreadable root's
- * wording, section order and counts, item jsonPath and description, and the item's parent type
- * and id. TREE-016
+ * wording, section order and counts, and item jsonPath and description. TREE-016
  * (reveal for L3, history, workflow and git rows: getParent returns the row each was rendered
  * under; config rows deeper than an entity type are not walked), TREE-017 (History snapshot rows
  * newest first, removeTenant / removeEnvironment drop History exposure and workflow cache for
@@ -1628,7 +1627,9 @@ function evalWhenClause(when, ctx, known) {
 					assert.strictEqual(folderParent.id, root.id, 'TREE-015 #1: section parent id matches the rendered root');
 					for (const item of await rdmProvider.getChildren(folder)) {
 						const itemParent = await rdmProvider.getParent(item);
-						assert.strictEqual(String(itemParent?.label), String(folder.label), 'TREE-015 #1: item parent keeps the counted label');
+						assert.ok(itemParent instanceof RdmFolderNode, 'TREE-015 #1: an item hangs off its section');
+						assert.strictEqual(itemParent.id, folder.id, 'TREE-015 #1: item parent id matches the rendered section');
+						assert.strictEqual(String(itemParent.label), String(folder.label), 'TREE-015 #1: item parent keeps the counted label');
 						checked++;
 					}
 				}

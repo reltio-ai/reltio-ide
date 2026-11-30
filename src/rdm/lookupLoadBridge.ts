@@ -43,6 +43,10 @@ export const RDM_LOOKUP_LOAD_SEGMENTS = ['.reltio', 'reltio-agent', 'rdm-lookup-
 export const REQUEST_FILE = 'request.json';
 export const RESULT_FILE = 'result.json';
 export const RDM_LOOKUP_LOAD_SETTING = 'enableRdmLookupLoad';
+/** Quiet time after the last change to the request file before it is read. */
+export const REQUEST_SETTLE_MS = 300;
+/** Wait before reading a request that was not valid JSON once more; it may be mid-write. */
+export const REQUEST_REREAD_MS = 500;
 
 export const NOT_RUN_REASONS = ['disabled', 'repository-mode', 'no-tenant', 'signed-out', 'no-rdm-service'] as const;
 export type NotRunReason = (typeof NOT_RUN_REASONS)[number];
@@ -561,7 +565,7 @@ export function registerLookupLoadBridge(deps: LookupLoadDeps): vscode.Disposabl
 		let read = await readRequest();
 		if (read.kind === 'invalid') {
 			// Possibly caught mid-write; one short retry before calling it malformed.
-			await new Promise(r => setTimeout(r, 500));
+			await new Promise(r => setTimeout(r, REQUEST_REREAD_MS));
 			read = await readRequest();
 		}
 		if (read.kind === 'empty') return;
@@ -576,7 +580,7 @@ export function registerLookupLoadBridge(deps: LookupLoadDeps): vscode.Disposabl
 		if (timer) clearTimeout(timer);
 		timer = setTimeout(() => {
 			queue = queue.then(answerRequest).catch(e => deps.log?.(`RDM lookup load error: ${(e as Error).message}`));
-		}, 300);
+		}, REQUEST_SETTLE_MS);
 	};
 
 	const subscriptions = [watcher, watcher.onDidCreate(schedule), watcher.onDidChange(schedule)];

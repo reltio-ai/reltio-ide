@@ -26,8 +26,8 @@
  *          #1     After the PUT, config.json and its baseline both hold the configuration read
  *                 back from the server, version included.
  *          #2     If that read fails, the user is warned and the pushed text becomes the baseline.
- *          #3     With the Git-repository placeholder token, Apply and Get Lookup Values say why
- *                 and send nothing.
+ *          #3     With the Git-repository placeholder token, Apply and Get Lookup Values each say
+ *                 why, once, and send nothing.
  * RDM-013  The RDM fetch reports what it could not do.
  *          #1     A 403 on the tenant physical configuration shows nothing, but writes one line
  *                 naming the tenant and the 403 to the Reltio RDM output channel.
@@ -39,6 +39,9 @@
  *          #3     Three tenants connected together fetch their RDM one at a time, in order.
  *          #4     An expired session found while other tenants wait in that queue gives one
  *                 sign-in message for the environment, not one per tenant.
+ *
+ * The script fails on any promise rejection nobody handled (scripts/lib/run-async-tests.cjs picks
+ * up the harness's record), so an error inside an un-awaited command promise is not lost.
  *
  * Tier C (manual): the dialogs as they look in VS Code; a live tenant.
  */
@@ -58,6 +61,8 @@ const { importDist } = require('./lib/import-dist.cjs');
 const { RdmRootNode, RdmItemNode, TenantNode } = importDist('tree/multiTenantNodes');
 const { GIT_SOURCE_TOKEN } = importDist('api/tokenStore');
 const { prettyPrintJsonIfPossible } = importDist('api/formatJson');
+const { REQUEST_SETTLE_MS: SETTLE, REQUEST_REREAD_MS: REREAD } = importDist('rdm/lookupLoadBridge');
+const { runAsyncTests } = require('./lib/run-async-tests.cjs');
 
 const ENV = 'dev.reltio.com';
 const TOKEN = 'TOKEN-rdm-commands';
@@ -133,6 +138,8 @@ const rdmCalls = calls => calls.filter(c => PHYSICAL.test(c.url) || c.url.starts
 
 /** A workspace with tenants t1..tN; `rdm` maps a tenant to its config.json and baseline text. */
 async function start({ tenants = ['t1'], rdm = {}, config = {} } = {}) {
+	// A store from an earlier start() must never stand in for this activation's.
+	tokens = undefined;
 	answers = [];
 	channelLines.length = 0;
 	vscode.workspace.textDocuments = [];
@@ -251,13 +258,14 @@ async function testApply() {
 	{
 		await start({ rdm: { t1: { config: pretty(EDITED), baseline: pretty(SERVER) } } });
 		const calls = serve([]);
+		const gitErrors = () => messages(rec.errors).filter(m => /opened from a Git repository/.test(m)).length;
 		tokens.setToken(ENV, GIT_SOURCE_TOKEN);
 		await apply(rootNode());
+		assert.strictEqual(gitErrors(), 1, `RDM-012 #3: Apply says why, once (${JSON.stringify(messages(rec.errors))})`);
 		const item = new RdmItemNode(ENV, 't1', 'RdmT', U(configPath('t1')), 'lookupTypes', ['lookupTypes', 0],
 			'OrganizationStatuses', 'rdm/lookupTypes/OrganizationStatuses', 'symbol-enum', 'OrganizationStatuses');
 		await command('reltio.getRdmLookupValues')(item);
-		const git = messages(rec.errors).filter(m => /opened from a Git repository/.test(m));
-		assert.strictEqual(git.length, 2, `RDM-012 #3: Apply and Get Lookup Values each say why (${JSON.stringify(messages(rec.errors))})`);
+		assert.strictEqual(gitErrors(), 2, `RDM-012 #3: Get Lookup Values says why, once (${JSON.stringify(messages(rec.errors))})`);
 		assert.strictEqual(calls.length, 0, 'RDM-012 #3: the placeholder is never sent');
 	}
 }
@@ -419,21 +427,25 @@ async function testConnect() {
 	}
 
 	// #4 An expired session found while other tenants wait in the queue: one sign-in message for
-	// the environment, not one per tenant. RDM discovery is made slower than the Business Config
-	// fetch, so later tenants join the queue while the first is still being discovered.
+	// the environment, not one per tenant. RDM discovery answers 401 only after all three tenants
+	// have connected, so t2 and t3 are waiting in the queue when t1's 401 arrives.
 	{
 		const tenants = ['t1', 't2', 't3'];
 		await start({ config, tenants });
 		const connect = await connectOperation();
-		const slow401 = async () => {
-			for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r));
+		let releaseDiscovery;
+		const allConnected = new Promise(resolve => { releaseDiscovery = resolve; });
+		const held401 = async () => {
+			await allConnected;
 			return json('', 401);
 		};
-		const calls = serve(routes(slow401));
+		const calls = serve(routes(held401));
+		const discovered = () => rdmCalls(calls).filter(c => PHYSICAL.test(c.url)).length;
 		for (const t of tenants) await connect(ENV, t, TOKEN);
+		assert.strictEqual(discovered(), 1, `RDM-014 #4: t2 and t3 wait while t1 is being discovered (got ${discovered()})`);
+		releaseDiscovery();
 		await flush(300);
-		assert.strictEqual(rdmCalls(calls).filter(c => PHYSICAL.test(c.url)).length >= tenants.length, true,
-			'RDM-014 #4: every tenant tried RDM discovery');
+		assert.ok(discovered() >= tenants.length, `RDM-014 #4: every tenant tried RDM discovery (got ${discovered()})`);
 		const expired = messages(rec.errors).filter(m => /Session expired for "dev\.reltio\.com"/.test(m));
 		assert.strictEqual(expired.length, 1, `RDM-014 #4: one sign-in message for the environment (got ${expired.length})`);
 	}
@@ -468,31 +480,31 @@ async function testRequestFile() {
 
 	// #1 Written in pieces: one answer, after it settles, for the final text.
 	await write('{"requestId":"r1",');
-	await settle(100);
+	await settle(SETTLE - 1);
 	await write(request('r1'));
-	await settle(299);
+	await settle(SETTLE - 1);
 	assert.strictEqual(results.length, 0, 'RDM-011 #1: nothing is answered while the file is still being written');
 	await settle(1);
 	assert.deepStrictEqual(ids(), ['r1'], 'RDM-011 #1: one answer, for the final text');
 
 	// #2 Requests that settle apart are each answered, in order.
 	await write(request('r2'));
-	await settle(300);
+	await settle(SETTLE);
 	await write(request('r3'));
-	await settle(300);
+	await settle(SETTLE);
 	assert.deepStrictEqual(ids(), ['r1', 'r2', 'r3'], 'RDM-011 #2: each settled request is answered, in order');
 
 	// #3 Caught mid-write: read again once, and the completed text is answered.
 	await write('{"requestId":"r4", "mode": ');
-	await settle(300);
+	await settle(SETTLE);
 	assert.strictEqual(results.length, 3, 'RDM-011 #3: a half-written file is not answered yet');
 	await put(request('r4'));
-	await settle(500);
+	await settle(REREAD);
 	assert.deepStrictEqual(ids().slice(-1), ['r4'], 'RDM-011 #3: the second read answers the completed request');
 	// Still invalid on the second read: invalid-request.
 	await write('{ not json');
-	await settle(300);
-	await settle(500);
+	await settle(SETTLE);
+	await settle(REREAD);
 	const invalid = JSON.parse(results[results.length - 1]);
 	assert.deepStrictEqual([invalid.requestId, invalid.status, invalid.error.kind], [null, 'failed', 'invalid-request'],
 		'RDM-011 #3: still invalid, it is answered invalid-request');
@@ -501,8 +513,8 @@ async function testRequestFile() {
 	// #4 An empty file is not a request; every result is JSON ending in a newline.
 	const before = results.length;
 	await write('   ');
-	await settle(300);
-	await settle(500);
+	await settle(SETTLE);
+	await settle(REREAD);
 	assert.strictEqual(results.length, before, 'RDM-011 #4: an empty request file gets no result');
 	for (const text of results) {
 		assert.ok(text.endsWith('\n'), 'RDM-011 #4: result.json ends in a newline');
@@ -518,21 +530,13 @@ async function testRequestFile() {
 			// Disposing the rest of the extension is not what this checks.
 		}
 	}
-	await settle(1000);
+	await settle(SETTLE + REREAD);
 	assert.ok(!ids().includes('r5'), 'RDM-011 #5: after dispose, a pending request is never answered');
 }
 
-async function main() {
-	await testApply();
-	await testGetConfiguration();
-	await testConnect();
-	await testRequestFile();
+/** Lets work the last scenario started settle, so a late rejection is still recorded. */
+async function drainPendingWork() {
 	await flush();
-	console.log('test-rdm-commands: OK');
-	process.exit(0);
 }
 
-main().catch(e => {
-	console.error(e);
-	process.exit(1);
-});
+runAsyncTests('test-rdm-commands', [testApply, testGetConfiguration, testConnect, testRequestFile, drainPendingWork]);

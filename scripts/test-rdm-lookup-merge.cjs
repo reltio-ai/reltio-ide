@@ -24,11 +24,11 @@
  *          test-rdm-lookup-value-authoring.cjs), no credential in the result (#6).
  * RDM-004  Load into existing codes keeps stored values.
  *          #2     A load that adds a SAP mapping to stored B, while the CSV states other enabled
- *                 and endDate values, posts B with enabled, endDate, version and every other
- *                 stored field as fetched.
+ *                 and endDate values, sends one request, posting B with enabled, endDate, version
+ *                 and every other stored field as fetched.
  *          #4     The plan warns, with the line, that the stored enabled and endDate are kept.
  *          Removed as duplicates (former #1, #3, #5-#9, and the mapping and outcome parts of #2
- *          and #4): the load and its single request, the stored mappings untouched, only SAP
+ *          and #4): the load's status, the stored mappings untouched, only SAP
  *          appended, conflicts skipped with a warning, an identical row already present, and a
  *          load with nothing to append (test-rdm-lookup-csv-load.cjs,
  *          test-rdm-lookup-value-authoring.cjs).
@@ -194,8 +194,8 @@ const request = mode => ({ requestId: 'r1', mode, csvFile: CSV_REL, rdmConfigFil
 		);
 		const { deps, calls } = makeDeps(text, [storedB()]);
 		const result = await handleLookupLoadRequest(request('load'), deps);
-		// Without a request, #2 compares nothing and fails on its own message.
-		const [b = {}] = calls.post[0] ?? [];
+		assert.strictEqual(calls.post.length, 1, 'RDM-004 #2: one request');
+		const [b] = calls.post[0];
 		const { sourceMappings, ...rest } = b;
 		const { sourceMappings: storedMappings, ...storedRest } = storedB();
 		assert.deepStrictEqual(rest, storedRest, 'RDM-004 #2: enabled, endDate, version and every other stored field are sent as fetched');
