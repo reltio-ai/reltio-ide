@@ -287,15 +287,45 @@ async function testPanel() {
 
 function testViewScriptSafety() {
 	const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'webview', 'bpmnView.ts'), 'utf8');
-	// Comments explain why innerHTML is avoided; only code is checked.
-	const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-	assert.ok(code.includes('textContent'), 'WF-010 #6: the viewer writes text through textContent');
-	for (const sink of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'createContextualFragment', 'DOMParser', 'eval(', 'new Function', 'setTimeout("', "setTimeout('", 'srcdoc', 'javascript:']) {
-		assert.ok(!code.includes(sink), `WF-010 #6: bpmnView.ts never uses ${sink}`);
-	}
-	assert.ok(!/setAttribute\(\s*['"]on/i.test(code), 'WF-010 #6: bpmnView.ts never sets an inline event handler attribute');
-	assert.ok(!/\.on[a-z]+\s*=\s*['"`]/.test(code), 'WF-010 #6: bpmnView.ts never assigns a string to an on* handler');
-	assert.ok(!/\.(href|src)\s*=/.test(code), 'WF-010 #6: bpmnView.ts never builds a link or source from document text');
+	// The TypeScript syntax tree is checked, so comments and string contents are never mistaken for code.
+	const ts = require('typescript');
+	const tree = ts.createSourceFile('bpmnView.ts', source, ts.ScriptTarget.Latest, true);
+	const HTML_SINKS = new Set(['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'createContextualFragment', 'srcdoc']);
+	const found = [];
+	const isLiteral = n => ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n);
+	let usesTextContent = false;
+	const visit = node => {
+		const text = n => n.getText(tree);
+		if (ts.isPropertyAccessExpression(node)) {
+			const name = node.name.text;
+			if (name === 'textContent') usesTextContent = true;
+			if (HTML_SINKS.has(name)) found.push(`.${name}`);
+			if (name === 'write' && text(node.expression) === 'document') found.push('document.write');
+		}
+		if (ts.isIdentifier(node) && node.text === 'DOMParser') found.push('DOMParser');
+		if (ts.isCallExpression(node)) {
+			const callee = text(node.expression);
+			if (callee === 'eval') found.push('eval()');
+			const stringTimer = (callee === 'setTimeout' || callee === 'setInterval') && node.arguments[0] && isLiteral(node.arguments[0]);
+			if (stringTimer) found.push(`${callee} with a string`);
+			if (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'setAttribute') {
+				const attr = node.arguments[0];
+				if (!attr || !isLiteral(attr) || /^on/i.test(attr.text) || attr.text === 'srcdoc') found.push(`setAttribute(${attr ? text(attr) : ''})`);
+			}
+		}
+		if (ts.isNewExpression(node) && text(node.expression) === 'Function') found.push('new Function');
+		if (ts.isStringLiteralLike(node) && /^\s*javascript:/i.test(node.text)) found.push('a javascript: URL');
+		if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left)) {
+			const name = node.left.name.text;
+			if (/^on[a-z]+$/.test(name)) found.push(`.${name} = ...`);
+			// A fixed string is safe; anything built at run time (for example from the document) is not.
+			if ((name === 'href' || name === 'src') && !isLiteral(node.right)) found.push(`.${name} set from a value`);
+		}
+		ts.forEachChild(node, visit);
+	};
+	visit(tree);
+	assert.ok(usesTextContent, 'WF-010 #6: the viewer writes text through textContent');
+	assert.deepStrictEqual(found, [], 'WF-010 #6: bpmnView.ts uses no HTML sink, string timer, inline handler or run-time link');
 }
 
 runAsyncTests('test-workflow-bpmn-panel', [testPanel, testViewScriptSafety]);

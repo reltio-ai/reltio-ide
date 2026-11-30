@@ -191,8 +191,9 @@ async function testFailures() {
 	};
 	await refresh();
 	await flush();
-	assert.ok(calls.length >= 5 && calls.length < 30, `WF-008 #6: the run stops after repeated failures (${calls.length} of 30 fetched)`);
-	assert.ok(calls.length <= 5 + 3, `WF-008 #6: no more than the in-flight requests run on after the fifth failure (${calls.length})`);
+	const { BULK_DOWNLOAD_CONCURRENCY, BULK_DOWNLOAD_ABORT_AFTER_FAILURES } = importDist('workspace/workflowBulkDownload');
+	assert.ok(calls.length >= BULK_DOWNLOAD_ABORT_AFTER_FAILURES && calls.length < 30, `WF-008 #6: the run stops after repeated failures (${calls.length} of 30 fetched)`);
+	assert.ok(calls.length <= BULK_DOWNLOAD_ABORT_AFTER_FAILURES + BULK_DOWNLOAD_CONCURRENCY - 1, `WF-008 #6: no more than the other in-flight requests run on after the last allowed failure (${calls.length})`);
 	assert.deepStrictEqual(summaryWarnings().map(w => w.message), ['Stopped downloading BPMNs for "t1" after repeated failures. Check your token and refresh, or open a workflow from the tree.'], 'WF-008 #6: one warning that says why it stopped');
 	assert.ok(![...mem._files.keys()].some(k => k.startsWith(BPMN_DIR)), 'WF-008 #6: nothing is written when everything failed');
 }
