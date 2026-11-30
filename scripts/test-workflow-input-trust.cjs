@@ -7,6 +7,8 @@
  *         Retry-After on listJars, Windows device ids, rewriteProcessIdentity, BpmnContentProvider.
  *
  * Regression rows:
+ *   WF-011  Adapter calls refuse redirects, stalls and oversized bodies: the tests numbered 1.5
+ *           below (redirect:"error", bounded body reads, Retry-After).
  *   WF-007  Repository config: .gitignore reconcile (idempotent, no-ops, sweep isolation), BPMN
  *           discovery limits (build output, size, id-less, baseline, depth, candidate cap),
  *           storableRepoUrl drops http(s) userinfo, toOpenableHttpsUrl opens https only.

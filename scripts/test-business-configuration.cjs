@@ -25,7 +25,8 @@
  * (BIZCFG-003 lives in test-ontology-view.cjs, BIZCFG-004 in test-match-rule-generation-skill.cjs
  *  and BIZCFG-008 in test-skills-and-enablement-packs-library.cjs, which already cover those
  *  behaviours in part.)
- * Tier C (manual): BIZCFG-010 entity browser and ontology panel in the Extension Development Host.
+ * BIZCFG-010 (entity browser and ontology panel) is test-business-config-panels.cjs. Only how the
+ * webview looks in the Extension Development Host is left to manual QA (Tier C).
  */
 const assert = require('assert');
 const vscode = require('./lib/vscode-stub.cjs');

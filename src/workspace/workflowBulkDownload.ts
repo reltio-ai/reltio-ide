@@ -65,6 +65,11 @@ export interface BoundedRunResult {
 	readonly aborted: boolean;
 }
 
+/** How many BPMNs the background download fetches at once. */
+export const BULK_DOWNLOAD_CONCURRENCY = 4;
+/** The background download stops after this many consecutive failures (a dead token fails every request). */
+export const BULK_DOWNLOAD_ABORT_AFTER_FAILURES = 5;
+
 /**
  * Runs `worker` over `items` with at most `limit` in flight. A worker that throws counts as a
  * failure and does not stop the others; `abortAfterConsecutiveFailures` consecutive failures stop

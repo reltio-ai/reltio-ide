@@ -24,6 +24,8 @@
  *   9. The bundled skills tell the user to connect before any Java is written.
  *
  * Regression rows:
+ *   WF-005  Repository connect merges without losing drafts: sections 1 and 4 above (clean adoption,
+ *           atomic collision refusal, bpmn/ merge, drafts reported and kept).
  *   WF-004  A move that fails part-way through adoption is rolled back: moved entries return to
  *           staging, the generated README is rewritten, the error propagates, drafts untouched.
  *   WF-013  Disconnect matches the repository root after resolving symbolic links (macOS temp

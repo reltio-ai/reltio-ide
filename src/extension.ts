@@ -154,7 +154,7 @@ import {
 	saveWorkflowAdapterUrl,
 } from './workspace/workflowAdapterConfig';
 import { BpmnContentProvider, BPMN_SCHEME } from './providers/bpmnContentProvider';
-import { planBulkDownload, runBounded } from './workspace/workflowBulkDownload';
+import { BULK_DOWNLOAD_ABORT_AFTER_FAILURES, BULK_DOWNLOAD_CONCURRENCY, planBulkDownload, runBounded } from './workspace/workflowBulkDownload';
 import {
 	bpmnBaselineFileName,
 	bpmnFileName,
@@ -5016,7 +5016,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 				{ location: vscode.ProgressLocation.Window, title: `Downloading BPMNs for ${tenantId}…` },
 				async progress => runBounded(
 					plan.toDownload,
-					4,
+					BULK_DOWNLOAD_CONCURRENCY,
 					async processId => {
 						const xml = await getProcessDefinitionXml(adapterUrl, tenantId, environmentUrl, token, processId);
 						// A draft created while this was running must not be replaced.
@@ -5027,7 +5027,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 						done++;
 						progress.report({ message: `${done}/${total}` });
 					},
-					{ abortAfterConsecutiveFailures: 5 },
+					{ abortAfterConsecutiveFailures: BULK_DOWNLOAD_ABORT_AFTER_FAILURES },
 				),
 			);
 			treeProvider.notifyWorkflowDraftsChanged();

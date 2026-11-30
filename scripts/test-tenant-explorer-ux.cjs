@@ -323,19 +323,13 @@ function evalWhenClause(when, ctx, known) {
 		const uri = U('/ws/e1/t1/Business Config/BusinessConfig.json');
 		const folder = new ConfigTreeItem('Entity Types', 'entityTypesFolder', ['entityTypes'], 1);
 		const item = new ConfigTreeItem('Individual', 'entityType', ['entityTypes', 0], 1, undefined, uri);
-		const relAttrs = new ConfigTreeItem('Attributes', 'attributesFolder', ['relationTypes', 0, 'attributes'], 1);
-		const relNested = new ConfigTreeItem('Addr', 'nestedAttribute', ['relationTypes', 0, 'attributes', 1], 1);
-		const etAttrs = new ConfigTreeItem('Attributes', 'attributesFolder', ['entityTypes', 0, 'attributes'], 1);
 		const browse = new ConfigTreeItem('Browse Entities', 'entityBrowser', ['entityTypes', 0], 0, undefined, uri);
 		const browseNoUri = new ConfigTreeItem('Browse Entities', 'entityBrowser', ['entityTypes', 0], 0);
 
 		assert.strictEqual(folder.contextValue, 'reltio.folder.entityTypesFolder', 'TREE-002 #1: folder contextValue');
 		assert.strictEqual(item.contextValue, 'reltio.item.entityType', 'TREE-002 #1: item contextValue');
-		assert.strictEqual(relAttrs.contextValue, 'reltio.folder.attributesFolder.relationType',
-			'TREE-002 #1: relation type attributes folder gets .relationType');
-		assert.strictEqual(relNested.contextValue, 'reltio.item.nestedAttribute.relationType',
-			'TREE-002 #1: relation type nested attribute gets .relationType');
-		assert.strictEqual(etAttrs.contextValue, 'reltio.folder.attributesFolder', 'TREE-002 #1: entity type attributes folder has no suffix');
+		// The relationType suffix on attribute folders and nested attributes is asserted in
+		// test-hide-reference-attribute-for-relation-types.cjs; it is not repeated here.
 		assert.strictEqual(browse.contextValue, 'reltio.item.entityBrowser', 'TREE-002 #1: entityBrowser contextValue');
 		assert.strictEqual(folder.id, 'entityTypes', 'TREE-002 #1: id without tenant is the path');
 		assert.strictEqual(item.id, `${uri.toString()}|entityTypes/0`, 'TREE-002 #1: id is <uri>|<path>');
