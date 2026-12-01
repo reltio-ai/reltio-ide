@@ -41,6 +41,7 @@
 ## Bugfix Round 3 (Windows tenant lookup, 2026-11-19)
 
 - [x] B3.1 Match verification answered "not inside a connected tenant folder" on Windows although the tenant was connected: the bridge called `locFromPath(configFile.path)`, but the index is keyed on `.fsPath` (`/c:/...` never matches `c:/...`). Now `resolveTenantForConfigFile` passes `.fsPath`; regression test `testResolveTenantWindowsPath`, mutation-checked.
+- [x] B3.2 PR review: the helper test could not catch `extension.ts` going back to `.path`. `ACT-013` in `scripts/test-extension-activation.cjs` drives the real `activate()` with a `C:\ws` workspace root and a `request.json`, and expects a verified result. Mutation-checked: reverting the `extension.ts` call to `locFromPath(configFile.path)` fails it.
 
 ## 6. Knowledge base alignment (2026-10-06)
 
