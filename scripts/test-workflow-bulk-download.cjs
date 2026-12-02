@@ -3,6 +3,9 @@
 /**
  * Every deployed BPMN is downloaded when the Process Definitions list loads.
  *
+ * Regression row WF-006 (bulk download never replaces an existing file) is items 1 and 4 below;
+ * test-workflow-bulk-download-run.cjs (WF-008) checks the same end to end.
+ *
  * Tier A - pure:
  *   1. `planBulkDownload`: only missing, valid, unique ids; never an existing file.
  *   2. `runBounded`: concurrency limit, failures isolated, abort on repeated failures, cancel.

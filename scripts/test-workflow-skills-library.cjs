@@ -28,8 +28,8 @@ const fs = require('fs');
 const path = require('path');
 
 // Pinned together: change the skills, bump skillsBundleVersion, update both values.
-const PINNED_SKILLS_BUNDLE_VERSION = '32';
-const PINNED_SKILLS_HASH = 'a0b8be8c3a568819678dba31ccd03d7a5686e7069f106060b6a79e5dfb0344dc';
+const PINNED_SKILLS_BUNDLE_VERSION = '34';
+const PINNED_SKILLS_HASH = '0f6f98d12562c903ec7541745f7b4fbeb28a49057562238c68202637d516f701';
 
 
 const repoRoot = path.join(__dirname, '..');

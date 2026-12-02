@@ -10,6 +10,17 @@
  *         scoped to lookup type rows only.
  * Tier C (manual): live fetch, panel reuse, empty state, 401 — see design.md.
  *
+ * Regression checks added for RP-208563 (area RDM):
+ * RDM-009  Panel HTML is nonce-protected and the service URI cache stays per tenant and in memory.
+ *          #5     Rendered twice with markup in codes, sources and suggestions, the render token
+ *                 differs per render.
+ *          #7, #9 An empty URI is not stored over a known one, and the cache's source writes to no
+ *                 file or storage.
+ *          Removed as duplicates: #1-#4 and the rest of #5, the CSP nonce on every script and
+ *          style, no inline handlers, markup escaped, no data in the script, a fresh nonce and a
+ *          hex token (test-rdm-lookup-value-authoring.cjs); #6, recall per environment and
+ *          tenant, and #8, clearing (the cache checks above and test-rdm-configuration-fetch.cjs).
+ *
  * The fixture is one lookup type from one tenant, where every source happens to
  * map exactly one value. Assertions derive from the fixture or from constructed
  * inputs, so that regularity is never baked in as an expectation.
@@ -273,6 +284,38 @@ assert.ok(
 );
 for (const forbidden of ['sources', 'rdm.root', 'rdm.group', 'reltio.item.', 'reltio.folder.']) {
 	assert.ok(!when.includes(forbidden), `menu must not reach ${forbidden}`);
+}
+
+// ---------------------------------------------------------------------------
+// RDM-009 (RP-208563) — nonce-protected panel, per-tenant in-memory cache
+// ---------------------------------------------------------------------------
+
+{
+	const evil = `<script>alert(1)</script>`;
+	const evilRows = [
+		{ code: evil, canonicalValue: `"'><img src=x onerror=alert(1)>`, canonicalSource: evil, source: `a"b'c`, valueAtSource: `<b onclick="x()">v</b>` },
+	];
+	const render = () => renderLookupValuesHtml(evilRows, evilRows, ctx, { sourceSuggestions: [evil, `"><svg onload=alert(1)>`] });
+	const first = render();
+	const second = render();
+	const tokenOf = h => /<body data-render="([^"]*)">/.exec(h)[1];
+	assert.notStrictEqual(tokenOf(first), tokenOf(second), 'RDM-009 #5: the render token differs per render');
+}
+
+{
+	clearRdmServiceUriCache();
+	rememberRdmServiceUri('prod', 'T2', 'https://rdm-prod-2.reltio.com');
+	rememberRdmServiceUri('prod', 'T2', '');
+	assert.strictEqual(recallRdmServiceUri('prod', 'T2'), 'https://rdm-prod-2.reltio.com', 'RDM-009 #7: an empty URI is not stored over a known one');
+	clearRdmServiceUriCache();
+
+	// The physical configuration holds credentials: the cache must never reach disk or storage.
+	const cacheSource = fs.readFileSync(path.join(repoRoot, 'src/rdm/rdmServiceCache.ts'), 'utf8').replace(/\r\n/g, '\n');
+	const code = cacheSource.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+	assert.ok(!/\bimport\b|\brequire\(/.test(code), 'RDM-009 #9: the cache imports nothing (no fs, no vscode)');
+	for (const sink of ['fs.', 'writeFile', 'globalState', 'workspaceState', 'secrets', 'localStorage', 'Memento']) {
+		assert.ok(!code.includes(sink), `RDM-009 #9: the cache never uses ${sink}`);
+	}
 }
 
 console.log('test-rdm-lookup-values: OK');
