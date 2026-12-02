@@ -327,7 +327,7 @@ export async function runMatchLab(
 			entityTypeUri: typeInv.entityTypeUri,
 			path: filePath,
 			workbook,
-			census: censusSummaryFromWorkbook(workbook),
+			census: censusSummaryFromWorkbook(workbook, recommendations),
 		});
 	}
 
@@ -354,13 +354,13 @@ export async function runMatchLab(
 /** Rule name plus recommendation label only. No pair PII and no rule JSON. */
 export function chatSummary(result: MatchLabEngineResult): string {
 	const lines: string[] = [
-		`Match Lab for ${result.tenantId} @ ${result.environmentHost}`,
+		`Analyse Match Rules for ${result.tenantId} @ ${result.environmentHost}`,
 		`Entity types with match groups: ${result.entityFiles.length} (${result.entityFiles.map(f => f.entityType).join(', ')})`,
 	];
 	for (const file of result.entityFiles) {
 		const bits = file.census.map(c => `${c.rule}: ${c.recommendation || 'no recommendation'}`);
 		lines.push(`${file.entityType}: ${bits.join('; ')}`);
 	}
-	lines.push('Recommendations are observational. Match Lab does not edit L3 or rebuild match tables.');
+	lines.push('Recommendations are observational. Analyse Match Rules does not edit L3 or rebuild match tables.');
 	return lines.join('\n');
 }

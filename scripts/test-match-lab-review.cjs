@@ -43,7 +43,7 @@ const { whyItMatched } = importDist('matchLab/whyMatched');
 const { parseMatchHits } = importDist('matchLab/matchHits');
 const { displayValues, flattenEntityOvValues, cmpValues, orderedValueColumns } = importDist('matchLab/entityValues');
 const { runMatchLab, chatSummary } = importDist('matchLab/runMatchLab');
-const { matchLabShellHtml, matchLabCsp, tabsForWorkbook, loadEntityWorkbooks } = importDist('matchLab/panelHtml');
+const { matchLabShellHtml, matchLabCsp, loadEntityWorkbooks } = importDist('matchLab/panelHtml');
 const {
 	existsAllAttributesFilter,
 	existsAttributeFilter,
@@ -379,7 +379,7 @@ assert.strictEqual(exactCensus.entitiesWithMatches, 2);
 	assert.ok(workbook.tabOrder.includes('By Profile'));
 	assert.ok(workbook.tabOrder.includes('Rules'));
 	assert.ok(!workbook.tabOrder.includes('ExactName'), 'one Rules tab, not a tab per rule');
-	assert.ok(workbook.tabOrder.includes('How to use'));
+	assert.ok(!workbook.tabOrder.includes('How to use'), 'the How to use tab was removed');
 	assert.ok(
 		!workbook.tabOrder.some(t => ['SA Briefing', 'Census', 'Rule notes', 'Coverage', 'By entity'].includes(t)),
 		'the pre-7.0 jargon tab names are gone',
@@ -415,43 +415,14 @@ assert.strictEqual(exactCensus.entitiesWithMatches, 2);
 	);
 	assert.ok(!workbook.tabOrder.includes('Fill rates'), 'the Fill rates tab was removed');
 	assert.ok(!workbook.tabOrder.includes('Token Phrases'), 'the Token Phrases tab was removed');
-	assert.strictEqual(workbook.tabOrder[0], 'How to use', 'How to use is the first tab the panel opens on');
-
-	// How to use is the numbered reading order and nothing else
-	const howTo = workbook.tabs['How to use'];
-	assert.deepStrictEqual(howTo.columns, ['Step', 'What to do']);
-	assert.deepStrictEqual(
-		howTo.rows.map(r => r.Step),
-		[1, 2, 3, 4, 5, 6],
-		'every row is a numbered step through Suggested Changes',
-	);
-	assert.ok(
-		!JSON.stringify(howTo.rows).match(/Token Phrases|Reltio Notes|Customer notes/),
-		'How to use does not point at removed tabs or columns',
-	);
-	assert.ok(
-		!JSON.stringify(howTo.rows).match(/Data Readiness|Read Summary/),
-		'no step points the reader at a tab that no longer exists',
-	);
-	assert.ok(
-		howTo.rows.every(r => r['What to do']),
-		'no step is left without an explanation',
-	);
-	assert.ok(
-		!JSON.stringify(howTo.rows).includes('SA Briefing'),
-		'How to use names the current tabs, not the pre-7.0 ones',
-	);
+	assert.strictEqual(workbook.tabOrder[0], 'Rule Activity', 'Rule Activity is the first tab the panel opens on');
 
 	// Rule Activity: reference column order and formatted counts, one row per rule
 	assert.deepStrictEqual(workbook.tabs['Rule Activity'].columns, [
 		'Rule',
-		'Type',
 		'Scope',
-		'Status',
 		'Profiles with potential matches',
-		'Sampled pairs',
-		'Keys in rule',
-		'Profiles with all rule keys populated',
+		'Attributes',
 		'Lab notes',
 		'Label',
 	]);
@@ -460,10 +431,7 @@ assert.strictEqual(exactCensus.entitiesWithMatches, 2);
 		activityRows.every(r => typeof r['Profiles with potential matches'] === 'string'),
 		'counts are formatted text so thousands separators survive the round trip',
 	);
-	assert.ok(
-		activityRows.every(r => r.Rule && r.Status),
-		'every row is a measured rule carrying its own status',
-	);
+	assert.ok(activityRows.every(r => r.Rule), 'every row is a measured rule');
 	assert.ok(
 		activityRows.every(r => !('Reltio Notes' in r) && !('Customer notes' in r)),
 		'there are no reviewer notes columns',
@@ -472,12 +440,6 @@ assert.strictEqual(exactCensus.entitiesWithMatches, 2);
 		workbook.tabOrder.every(name => !workbook.tabs[name].columns.some(c => c === 'Reltio Notes' || c === 'Customer notes')),
 		'no tab carries Reltio Notes or Customer notes',
 	);
-	// Sampled pairs is the count of that rule's rows on the Rules tab.
-	assert.strictEqual(
-		activityRows.find(r => r.Rule === 'ExactName')['Sampled pairs'],
-		String(rulesTab.rows.filter(r => r.Rule === 'ExactName').length),
-	);
-
 	// The Rules tab puts A and B side by side per attribute, then comparisons, then provenance
 	const pairCols = rulesTab.columns;
 	assert.strictEqual(pairCols[pairCols.length - 1], 'Both URIs');
@@ -1090,7 +1052,7 @@ const emptyOcc = pairOccupancy([], []);
 	});
 
 	const wb = JSON.parse(fs.readFileSync(path.join(dir, 'match-lab', 'Contact.json'), 'utf8'));
-	assert.strictEqual(wb.tabOrder[2], 'Rule Overlap');
+	assert.strictEqual(wb.tabOrder[1], 'Rule Overlap');
 	assert.ok(!wb.tabs['Data Readiness']);
 	assert.ok(wb.tabs['Rule Overlap']);
 	assert.ok(
@@ -1098,19 +1060,13 @@ const emptyOcc = pairOccupancy([], []);
 		'overlap filters name both rules',
 	);
 
-	// Rule Activity carries the status that Rule Analysis used to hold; Signal was removed
+	// Type, Status, Sampled pairs and the all-keys-populated count were removed from Rule Activity
 	const notes = wb.tabs['Rule Activity'];
-	assert.ok(notes.columns.includes('Status'));
-	assert.ok(!notes.columns.includes('Signal'));
-	assert.ok(notes.columns.includes('Profiles with all rule keys populated'));
-	assert.ok(notes.columns.includes('Keys in rule'));
-	const notesByRule = new Map(notes.rows.map(r => [r.Rule, r]));
-	assert.strictEqual(notesByRule.get('Firing').Status, 'Produces potential matches');
-	assert.strictEqual(notesByRule.get('InternalIdle').Status, 'No potential matches; scope is INTERNAL');
-	assert.strictEqual(notesByRule.get('HiddenExact').Status, 'Cites keys hidden in L3 or absent from the mapping list');
-	assert.strictEqual(notesByRule.get('PlainIdle').Status, 'No potential matches');
-	assert.ok(!('Signal' in notesByRule.get('Firing')));
-	assert.strictEqual(notesByRule.get('Firing')['Profiles with all rule keys populated'], 40);
+	for (const removed of ['Type', 'Status', 'Signal', 'Sampled pairs', 'Profiles with all rule keys populated']) {
+		assert.ok(!notes.columns.includes(removed), `${removed} is not a Rule Activity column`);
+		assert.ok(notes.rows.every(r => !(removed in r)), `no Rule Activity row carries ${removed}`);
+	}
+	assert.ok(notes.columns.includes('Attributes'));
 	assert.ok(notes.rows.every(r => !('Reltio Notes' in r) && !('Customer notes' in r)));
 
 	// Every rule's pairs live on one tab, tagged by rule, in rule order
@@ -1144,16 +1100,13 @@ const emptyOcc = pairOccupancy([], []);
 		csp: matchLabCsp('covnonce'),
 		workbooks: [wb],
 	});
-	assert.match(covHtml, /data-tab="Rules"/);
-	assert.doesNotMatch(covHtml, /data-tab="(Data Readiness|Rule Analysis)"/);
-	assert.match(covHtml, /data-tab="Rule Overlap"/);
-	assert.match(covHtml, /"Status":"Produces potential matches"/);
-	// The picker the Rules tab narrows on is in the shell, hidden until that tab is open.
-	assert.match(covHtml, /<select id="rule-picker">/);
-	assert.match(covHtml, /id="rule-picker-wrap" hidden/);
-	// A single entity type is named in the heading only, not again beside the rule picker.
-	assert.doesNotMatch(covHtml, /picker-static/);
-	assert.match(covHtml, /<h1 id="panel-title">Match Lab — Contact<\/h1>/);
+	// One screen: no tab bar and no rule picker; details open in a dialog.
+	assert.doesNotMatch(covHtml, /data-tab=/);
+	assert.doesNotMatch(covHtml, /id="tab-bar"|id="rule-picker"/);
+	assert.match(covHtml, /<dialog id="detail-dialog">/);
+	// No header bar: no heading, no filter box, and no picker for a single entity type.
+	assert.doesNotMatch(covHtml, /<header|id="panel-title"|id="row-filter"|id="entity-picker"/);
+	assert.match(covHtml, /<title>Analyse Match Rules<\/title>/);
 
 	fs.rmSync(dir, { recursive: true, force: true });
 }
@@ -2026,11 +1979,40 @@ const emptyOcc = pairOccupancy([], []);
 		tabs: { 'Rule Activity': { columns: ['Rule', 'Type'], rows: [{ Rule: 'A', Type: 'suspect' }], docs: 'read me' } },
 	});
 	assert.strictEqual(docSheets[0].rows.length, 3, 'docs row, blank row, then the data');
-	assert.strictEqual(docSheets[0].rows[0].Rule, 'read me');
+	assert.strictEqual(docSheets[0].rows[0]['Match rule URI'], 'read me');
 	assert.strictEqual(docSheets[0].rows[2].Type, 'suspect');
+
+	// the spreadsheet uses the panel's headings and order; the JSON keeps the workbook keys
+	const panelSheets = workbookSheets({
+		tabOrder: ['Rule Activity', 'Rules', 'Suggested Changes'],
+		tabs: {
+			'Rule Activity': {
+				columns: ['Rule', 'Scope', 'Profiles with potential matches', 'Attributes', 'Lab notes', 'Label'],
+				rows: [{ Rule: 'R1', Scope: 'ALL', 'Profiles with potential matches': '3', Attributes: 'Email', 'Lab notes': 'n', Label: 'L' }],
+			},
+			Rules: {
+				columns: ['Rule', 'Profile A', 'Scope', 'Why it matched', 'a_Email', 'b_Email', 'cmp_Email'],
+				rows: [],
+			},
+			'Suggested Changes': {
+				columns: ['Rule', 'Attributes', 'Suggested change', 'Fill rate', 'Uniqueness', 'Why (fill / uniqueness)', 'Census now', 'After (range)'],
+				rows: [],
+			},
+		},
+	});
+	assert.deepStrictEqual(panelSheets[0].columns, [
+		'Match rule URI', 'Match rule label', 'Attributes in match rule', 'Scope of match rule', 'Profiles with potential matches', 'Lab notes',
+	]);
+	assert.strictEqual(panelSheets[0].rows[0]['Attributes in match rule'], 'Email');
+	assert.deepStrictEqual(panelSheets[1].columns, [
+		'Match rule URI', 'Profile A', 'Why they matched', 'Email \u00b7 A', 'Email \u00b7 B', 'Email \u00b7 compare',
+	]);
+	assert.deepStrictEqual(panelSheets[2].columns, [
+		'Match rule URI', 'Attributes', 'Fill rate', 'Uniqueness', 'Why this helps', 'Suggested change', 'Expected impact',
+	]);
 }
 
-// engine run: Recommendations tab sits after How to use and carries measured suggestions
+// engine run: Suggested Changes is the last tab and carries measured suggestions
 {
 	const broadL3 = JSON.parse(JSON.stringify(step6L3));
 	broadL3.entityTypes[0].attributes.push({
@@ -2103,7 +2085,7 @@ const emptyOcc = pairOccupancy([], []);
 	const wb = JSON.parse(fs.readFileSync(path.join(dir, 'match-lab', 'Contact.json'), 'utf8'));
 	assert.strictEqual(wb.tabOrder[wb.tabOrder.length - 1], 'Suggested Changes');
 	assert.strictEqual(wb.tabOrder[wb.tabOrder.length - 2], 'Rules');
-	assert.strictEqual(wb.tabOrder[0], 'How to use');
+	assert.strictEqual(wb.tabOrder[0], 'Rule Activity');
 
 	// engine stamp makes a stale extension host obvious
 	assert.strictEqual(wb.engineVersion, MATCH_LAB_ENGINE_VERSION);
@@ -2127,12 +2109,12 @@ const emptyOcc = pairOccupancy([], []);
 	assert.strictEqual(emailRow.Uniqueness, 'Email: not measured (Data Quality API not available)');
 	assert.deepStrictEqual(
 		tab.columns.slice(0, 7),
-		['Rule', 'Keys in rule', 'Suggested change', 'Fill rate', 'Uniqueness', 'Why (fill / uniqueness)', 'Census now'],
+		['Rule', 'Attributes', 'Suggested change', 'Fill rate', 'Uniqueness', 'Why (fill / uniqueness)', 'Census now'],
 	);
-	const activityKeys = wb.tabs['Rule Activity'].rows.find(r => r.Rule === emailRow.Rule)['Keys in rule'];
+	const activityKeys = wb.tabs['Rule Activity'].rows.find(r => r.Rule === emailRow.Rule)['Attributes'];
 	assert.ok(activityKeys, 'Rule Activity lists the rule keys');
-	assert.strictEqual(emailRow['Keys in rule'], activityKeys, 'Suggested Changes shows the same keys as Rule Activity');
-	assert.ok(suggestions.every(r => r['Keys in rule']), 'every row, No change rows included, names the rule keys');
+	assert.strictEqual(emailRow['Attributes'], activityKeys, 'Suggested Changes shows the same keys as Rule Activity');
+	assert.ok(suggestions.every(r => r['Attributes']), 'every row, No change rows included, names the rule keys');
 	assert.strictEqual(
 		emailRow['Why (fill / uniqueness)'],
 		'• Email is filled in on 100% of profiles, so most profiles can be compared on it.\n• Uniqueness was not measured because the Data Quality API was not available.',
@@ -2390,31 +2372,32 @@ const emptyOcc = pairOccupancy([], []);
 	assert.strictEqual(capped.Uniqueness, 'LastName: 70% of profiles unique (715 distinct values)');
 }
 
-// webview badges Status, retitles on entity switch, and never calls an LLM
+// webview retitles on entity switch and never calls an LLM
 {
 	const viewSrc = fs.readFileSync(path.join(repoRoot, 'src', 'webview', 'matchLabView.ts'), 'utf8');
-	assert.match(viewSrc, /col === 'Status'\)/);
+	assert.doesNotMatch(viewSrc, /col === 'Status'\)/, 'there is no Status column to badge');
 	assert.doesNotMatch(viewSrc, /SIGNAL_CLASS/, 'there is no Signal column to badge');
-	assert.match(viewSrc, /rec-badge/);
-	assert.match(viewSrc, /function renderTitle/, 'the h1 follows the entity picker');
-	// The rule picker stands in for the per-rule tabs, so it only appears on Rules and
-	// it narrows the rows rather than merely scrolling to them.
-	assert.match(viewSrc, /selectedTab === RULES_TAB/);
-	assert.match(
-		viewSrc,
-		/if \(ruleFilter && String\(row\.Rule \?\? ''\) !== ruleFilter\) continue;/,
-		'the selected rule filters the rows out, not just the view',
+	assert.doesNotMatch(
+		viewSrc.replace(/\.replace\(\/\\bMatch Lab\\b\/g, 'Analyse Match Rules'\)/g, ''),
+		/Match Lab/,
+		'the panel says Analyse Match Rules, not Match Lab (apart from rewriting old saved notes)',
 	);
-	assert.match(
-		viewSrc,
-		/wb\.tabs\?\.\['Rule Activity'\]\?\.rows/,
-		'rule names come from Rule Activity so a rule with no pairs is still offered',
+	assert.doesNotMatch(viewSrc, /selectedTab|tab-bar/, 'the panel is a single screen with no tabs');
+	// The single table's columns, in order: rule facts, then overlap, then the two actions.
+	const summaryCols = /const SUMMARY_COLUMNS = \[([\s\S]*?)\];/.exec(viewSrc);
+	assert.ok(summaryCols, 'the single-screen columns are declared once');
+	assert.deepStrictEqual(
+		[...summaryCols[1].matchAll(/'([^']+)'/g)].map(m => m[1]),
+		[
+			'Rule', 'Label now', 'Attributes', 'Scope', 'Profiles with potential matches', 'Lab notes',
+			'Rule overlap', 'Profiles on both', 'Finding', 'Analysis', 'Suggested changes',
+		],
 	);
-	assert.match(
-		viewSrc,
-		/if \(!names\.includes\(selectedRule\)\) selectedRule = names\[0\] \?\? '';/,
-		'the tab opens on one rule, as the per-rule tabs did',
-	);
+	// Each rule's sampled pairs and suggestions are narrowed to that rule before the dialog opens.
+	assert.match(viewSrc, /rowsForRule\(wb\.tabs\[RULES_TAB\], rule\)/);
+	assert.match(viewSrc, /rowsForRule\(wb\.tabs\[SUGGESTED_CHANGES_TAB\], rule\)/);
+	assert.match(viewSrc, /dialog\.showModal\(\)/);
+	assert.match(viewSrc, /\['Why this helps', 'Why \(fill \/ uniqueness\)'\]/, 'the suggestion dialog reads Why this helps from the workbook column');
 	for (const rel of [
 		path.join('src', 'matchLab', 'recommendations.ts'),
 		path.join('src', 'matchLab', 'occupancy.ts'),
@@ -2498,7 +2481,7 @@ assert.strictEqual(String(assets.velocityPacksBundleVersion), '1');
 }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
-assert.ok(pkg.contributes.commands.some(c => c.command === 'reltio.matchLabReview' && c.title === 'Match Lab Review'));
+assert.ok(pkg.contributes.commands.some(c => c.command === 'reltio.matchLabReview' && c.title === 'Analyse Match Rules'));
 assert.ok(pkg.scripts['build:webview:matchlab']);
 const matchLabMenus = pkg.contributes.menus['view/item/context'].filter(
 	m => m.command === 'reltio.matchLabReview',
@@ -2518,7 +2501,7 @@ const { provideTokenMessage, sessionExpiredMessage, matchingNotIdleMessage } = i
 );
 assert.strictEqual(
 	provideTokenMessage('tst-01.reltio.com'),
-	'Provide Token for tst-01.reltio.com, then run Match Lab Review again.',
+	'Provide Token for tst-01.reltio.com, then run Analyse Match Rules again.',
 );
 // The two token failures must not read identically: "I pasted a fresh token and nothing
 // changed" is a different problem from the token never being stored for this environment.
@@ -2548,12 +2531,6 @@ assert.match(sessionExpiredMessage('tst-01.reltio.com'), /accepted when the run 
 			'How to use': { columns: ['Note'], rows: [] },
 		},
 	};
-	assert.deepStrictEqual(tabsForWorkbook(fixture), [
-		'Rule Activity',
-		'By Profile',
-		'Rules',
-		'How to use',
-	]);
 	const html = matchLabShellHtml({
 		nonce: 'testnonce',
 		csp: matchLabCsp('testnonce'),
@@ -2561,11 +2538,8 @@ assert.match(sessionExpiredMessage('tst-01.reltio.com'), /accepted when the run 
 	});
 	assert.match(html, /default-src 'none'/);
 	assert.match(html, /nonce="testnonce"/);
-	assert.match(html, /Rule Activity/);
-	assert.match(html, /data-tab="Rules"/);
-	assert.match(html, /By Profile/);
-	assert.match(html, /id="panel-title"/);
-	assert.doesNotMatch(html, /data-tab="FernAuto"/);
+	assert.doesNotMatch(html, /id="panel-title"/);
+	assert.doesNotMatch(html, /data-tab=/);
 	assert.doesNotMatch(html, />FernAuto</);
 }
 
@@ -3057,11 +3031,11 @@ assert.strictEqual(typeof countEntities, 'function');
 	const wb = JSON.parse(fs.readFileSync(path.join(dir, 'match-lab', 'Household.json'), 'utf8'));
 	assert.deepStrictEqual(
 		wb.tabOrder,
-		['How to use', 'Rule Activity', 'Rule Overlap', 'By Profile', 'Rules', 'Suggested Changes'],
+		['Rule Activity', 'Rule Overlap', 'By Profile', 'Rules', 'Suggested Changes'],
 		'every tab appears even when there are no rules',
 	);
 	// Every rule-driven tab is empty and says why in one "Reason:" line.
-	for (const name of wb.tabOrder.filter(n => n !== 'How to use')) {
+	for (const name of wb.tabOrder) {
 		assert.deepStrictEqual(wb.tabs[name].rows, [], `${name} has no rows`);
 		assert.match(wb.tabs[name].docs, /^Reason: Household has no match rules, so nothing can match/, `${name} says why`);
 	}

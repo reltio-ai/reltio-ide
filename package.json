@@ -235,7 +235,7 @@
       },
       {
         "command": "reltio.matchLabReview",
-        "title": "Match Lab Review",
+        "title": "Analyse Match Rules",
         "icon": "$(search)"
       },
       {
@@ -473,7 +473,7 @@
         "reltio.matchLab.mappingFile": {
           "type": "string",
           "default": "",
-          "description": "Optional absolute path to your own JSON listing which attributes the customer intended to map (for example { \"intendedAttributes\": [\"FirstName\", \"LastName\"] }). Used by Match Lab Review to tell an unused key apart from a tenant that simply has no data. Nothing is bundled; leave blank to infer from empty occupancy only."
+          "description": "Optional absolute path to your own JSON listing which attributes the customer intended to map (for example { \"intendedAttributes\": [\"FirstName\", \"LastName\"] }). Used by Analyse Match Rules to tell an unused key apart from a tenant that simply has no data. Nothing is bundled; leave blank to infer from empty occupancy only."
         },
         "reltio.matchLab.fillRateScope": {
           "type": "string",
@@ -482,12 +482,12 @@
             "all"
           ],
           "default": "candidates",
-          "description": "How much of the entity type Match Lab Review measures fill rates for. \"candidates\" measures only the attributes it is already ranking as possible match keys. \"all\" measures every attribute, adds the Fill rates tab, and is what the match-rule-recommendations skill needs — it costs roughly one read-only count per attribute, so expect a slower run."
+          "description": "How much of the entity type Analyse Match Rules measures fill rates for. \"candidates\" measures only the attributes it is already ranking as possible match keys. \"all\" measures every attribute, adds the Fill rates tab, and is what the match-rule-recommendations skill needs — it costs roughly one read-only count per attribute, so expect a slower run."
         },
         "reltio.matchLab.fillRateMaxAgeHours": {
           "type": "number",
           "default": 168,
-          "description": "How long a cached full-scope fill-rate measurement stays usable, in hours. Within this window Match Lab Review reuses <EntityType>.fill-rates.json instead of re-counting; older than this and it measures again. Default is one week."
+          "description": "How long a cached full-scope fill-rate measurement stays usable, in hours. Within this window Analyse Match Rules reuses <EntityType>.fill-rates.json instead of re-counting; older than this and it measures again. Default is one week."
         },
         "reltio.unresolvedUriSeverity": {
           "type": "string",

@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { MATCH_LAB_DIRNAME } from './matchingGate';
 import type { AgentSuggestionsFile, FillRateCacheFile, FillRateScope } from './types';
+import { CROSSWALKS_KEY } from './workbook';
 import type { EntityWorkbook } from './workbook';
 import { buildXlsx } from './xlsx';
 import type { XlsxSheet } from './xlsx';
@@ -28,16 +29,72 @@ export async function writeEntityWorkbook(tenantRoot: string, workbook: EntityWo
 	return file;
 }
 
+/** The spreadsheet uses the panel's column order and headings; the JSON keeps the workbook keys. */
+const XLSX_COLUMN_ORDER: Record<string, string[]> = {
+	'Rule Activity': ['Rule', 'Label', 'Attributes', 'Scope', 'Profiles with potential matches', 'Lab notes'],
+	'Suggested Changes': ['Rule', 'Attributes', 'Fill rate', 'Uniqueness', 'Why (fill / uniqueness)', 'Suggested change', 'After (range)'],
+};
+
+const XLSX_DROPPED_COLUMNS: Record<string, Set<string>> = {
+	Rules: new Set(['Scope']),
+	'Suggested Changes': new Set(['Census now']),
+};
+
+const XLSX_HEADER_LABELS: Record<string, Record<string, string>> = {
+	'Rule Activity': {
+		Rule: 'Match rule URI',
+		Label: 'Match rule label',
+		Attributes: 'Attributes in match rule',
+		Scope: 'Scope of match rule',
+	},
+	'Rule Overlap': {
+		'Rule A': 'Match rule URI',
+		'Rule B': 'Overlapping match rule',
+		'Profiles on both': 'Overlapping profiles',
+		Finding: 'Reason for overlapping profiles',
+	},
+	'By Profile': { Rule: 'Match rule URI' },
+	Rules: { Rule: 'Match rule URI', 'Why it matched': 'Why they matched' },
+	'Suggested Changes': {
+		Rule: 'Match rule URI',
+		'Why (fill / uniqueness)': 'Why this helps',
+		'After (range)': 'Expected impact',
+	},
+};
+
+function xlsxHeaderLabel(tabName: string, col: string): string {
+	const mapped = XLSX_HEADER_LABELS[tabName]?.[col];
+	if (mapped) return mapped;
+	const m = /^(a|b|cmp)_(.+)$/.exec(col);
+	if (!m) return col;
+	const side = m[1] === 'a' ? 'A' : m[1] === 'b' ? 'B' : 'compare';
+	return `${m[2] === CROSSWALKS_KEY ? 'Crosswalks' : m[2]} \u00b7 ${side}`;
+}
+
+function xlsxColumns(tabName: string, columns: string[]): string[] {
+	const dropped = XLSX_DROPPED_COLUMNS[tabName];
+	const kept = columns.filter(c => !dropped?.has(c));
+	const order = XLSX_COLUMN_ORDER[tabName];
+	if (!order) return kept;
+	return [...order.filter(c => kept.includes(c)), ...kept.filter(c => !order.includes(c))];
+}
+
 export function workbookSheets(workbook: EntityWorkbook): XlsxSheet[] {
 	const sheets: XlsxSheet[] = [];
 	for (const name of workbook.tabOrder) {
 		const tab = workbook.tabs[name];
 		if (!tab) continue;
+		const columns = xlsxColumns(name, tab.columns);
 		// The panel shows `docs` above the table; in a spreadsheet it has to become a row.
 		const rows = tab.docs
-			? [{ [tab.columns[0]]: tab.docs }, Object.fromEntries(tab.columns.map(c => [c, ''])), ...tab.rows]
+			? [{ [columns[0]]: tab.docs }, Object.fromEntries(columns.map(c => [c, ''])), ...tab.rows]
 			: tab.rows;
-		sheets.push({ name, columns: tab.columns, rows });
+		const labels = columns.map(c => xlsxHeaderLabel(name, c));
+		sheets.push({
+			name,
+			columns: labels,
+			rows: rows.map(row => Object.fromEntries(columns.map((c, i) => [labels[i], row[c] ?? '']))),
+		});
 	}
 	return sheets;
 }

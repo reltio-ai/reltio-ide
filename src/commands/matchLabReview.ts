@@ -49,7 +49,7 @@ async function offerExcelExport(
 }
 
 export function provideTokenMessage(environmentName: string): string {
-	return `Provide Token for ${environmentName}, then run Match Lab Review again.`;
+	return `Provide Token for ${environmentName}, then run Analyse Match Rules again.`;
 }
 
 /**
@@ -59,7 +59,7 @@ export function provideTokenMessage(environmentName: string): string {
  * stored against this environment in the first place.
  */
 export function sessionExpiredMessage(environmentName: string): string {
-	return `The session for ${environmentName} was rejected during the run (HTTP 401). The token was accepted when the run started, so it has expired or it lacks read access to this tenant. Provide Token again, then rerun Match Lab Review.`;
+	return `The session for ${environmentName} was rejected during the run (HTTP 401). The token was accepted when the run started, so it has expired or it lacks read access to this tenant. Provide Token again, then rerun Analyse Match Rules.`;
 }
 
 export function matchingNotIdleMessage(err: MatchingNotIdleError): string {
@@ -68,7 +68,7 @@ export function matchingNotIdleMessage(err: MatchingNotIdleError): string {
 	const events = last.eventsQueueSize ?? 'unreadable';
 	const status = last.status ?? 'missing';
 	return [
-		'Matching pipeline is not idle. Match Lab stopped.',
+		'Matching pipeline is not idle. Analyse Match Rules stopped.',
 		`Matching queue size: ${matching}`,
 		`Events queue size: ${events}`,
 		`Status: ${status}`,
@@ -100,7 +100,7 @@ export function matchLabFillRateSettings(): {
 }
 
 /**
- * Match Lab Review also sits on an entity type and on its Match Groups folder, where the
+ * Analyse Match Rules also sits on an entity type and on its Match Groups folder, where the
  * node is a `ConfigTreeItem` carrying a path into L3 rather than a tenant id.
  */
 async function entityTypeUriForNode(
@@ -134,7 +134,7 @@ interface MatchLabTarget {
 }
 
 /**
- * Shared by Match Lab Review and the analyzer import: both hang off an entity type node
+ * Shared by Analyse Match Rules and the analyzer import: both hang off an entity type node
  * and both need the same tenant, L3 and entity-type resolution. Reports its own errors
  * and returns undefined rather than throwing.
  */
@@ -162,7 +162,7 @@ async function resolveMatchLabTarget(
 		await vscode.workspace.fs.stat(l3Uri);
 	} catch {
 		void vscode.window.showErrorMessage(
-			`L3 is missing for ${tenantId}. Fetch Configuration first — Match Lab does not download L3.`,
+			`L3 is missing for ${tenantId}. Fetch Configuration first — Analyse Match Rules does not download L3.`,
 		);
 		return undefined;
 	}
@@ -186,7 +186,7 @@ export async function runMatchLabReviewCommand(
 	node: unknown,
 	deps: MatchLabReviewDeps,
 ): Promise<void> {
-	const resolved = await resolveMatchLabTarget(node, deps, 'Match Lab Review');
+	const resolved = await resolveMatchLabTarget(node, deps, 'Analyse Match Rules');
 	if (!resolved) return;
 	const { tenantId, environmentName, l3Uri, entityTypeUri, scopeLabel, tenantRoot } = resolved;
 	const entityTypeUris = [entityTypeUri];
@@ -202,12 +202,12 @@ export async function runMatchLabReviewCommand(
 	const { mappingFile } = matchLabOptionalFiles();
 	const { fillRateScope, fillRateMaxAgeHours } = matchLabFillRateSettings();
 
+	deps.panel.showLoading({ extensionUri: deps.extensionUri, selectedEntity: scopeLabel });
 	try {
 		const result = await vscode.window.withProgress(
 			{
-				location: vscode.ProgressLocation.Notification,
-				title: `Match Lab: ${scopeLabel}`,
-				cancellable: false,
+				location: vscode.ProgressLocation.Window,
+				title: `Analyse Match Rules: ${scopeLabel}`,
 			},
 			() =>
 				runMatchLab(environmentName, tenantId, token, l3Uri.fsPath, {
@@ -218,9 +218,10 @@ export async function runMatchLabReviewCommand(
 					fillRateMaxAgeHours,
 					entityTypeUris,
 					// No per-step message: VS Code appends it to the title, which turned
-					// the notification into "Match Lab: Contact: Census: Contact".
+					// the notification into "Analyse Match Rules: Contact: Census: Contact".
 				}),
 		);
+		deps.panel.loadingDone();
 		const freshWorkbooks = result.entityFiles.map(f => f.workbook).filter((w): w is NonNullable<typeof w> => !!w);
 		await deps.panel.show({
 			tenantId,
@@ -232,13 +233,17 @@ export async function runMatchLabReviewCommand(
 		void offerExcelExport(result.entityFiles[0], chatSummary(result));
 	} catch (e) {
 		if (e instanceof MatchingNotIdleError) {
+			deps.panel.showFailure(matchingNotIdleMessage(e));
 			void vscode.window.showWarningMessage(matchingNotIdleMessage(e));
 			return;
 		}
 		if (e instanceof ReltioApiError && e.statusCode === 401) {
+			deps.panel.showFailure(sessionExpiredMessage(environmentName));
 			void vscode.window.showErrorMessage(sessionExpiredMessage(environmentName));
 			return;
 		}
-		void vscode.window.showErrorMessage(`Match Lab failed: ${(e as Error).message}`);
+		const failure = `Analyse Match Rules failed: ${(e as Error).message}`;
+		deps.panel.showFailure(failure);
+		void vscode.window.showErrorMessage(failure);
 	}
 }

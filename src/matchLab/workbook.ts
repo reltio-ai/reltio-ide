@@ -46,34 +46,6 @@ export const RULE_OVERLAP_COLUMNS = [
 	'Finding',
 ];
 
-/** The reading order for the workbook — one numbered step per row. */
-export const HOW_TO_USE_ROWS: { Step: number; 'What to do': string }[] = [
-	{
-		Step: 1,
-		'What to do': 'Open Rule Activity — one row per match rule that leaves potential matches for review. Automatic rules merge without review, so Match Lab leaves them out of every tab. "Profiles with potential matches" counts tenant profiles that have at least one potential match from the rule (a profile count, not a pair count). "Sampled pairs" is how many pairs this run pulled to inspect. Status says whether the rule looks healthy and Lab notes explain why. "error" means the count failed — never read it as 0.',
-	},
-	{
-		Step: 2,
-		'What to do': 'Start with the rule that carries the most profiles; a quiet rule is rarely the problem. If "Profiles with all rule keys populated" is close to zero, the rule cannot fire because the data is missing — fix the data, not the rule.',
-	},
-	{
-		Step: 3,
-		'What to do': 'Rule Overlap: how many profiles both rules of each pair flag. With a single rule there is nothing to pair, and the tab says so. A high share on both sides means the rules are finding the same profiles, so tightening or retiring one changes little on its own.',
-	},
-	{
-		Step: 4,
-		'What to do': 'By Profile lists every sampled pair twice, once from each side. Filter Entity to see every partner and rule for one profile. Entity and Partner open the profile in Hub.',
-	},
-	{
-		Step: 5,
-		'What to do': 'Rules holds every sampled pair; pick a rule above the table. a_ and b_ columns show both profiles\' values side by side, cmp_ says whether they are equal, differ, or present on one side only, and the crosswalk columns show which source each profile came from.',
-	},
-	{
-		Step: 6,
-		'What to do': 'Suggested Changes: one row per proposed tightening. "Fill rate" and "Uniqueness" give each added attribute\'s actual figures across the whole tenant, from the Data Quality API; "Why (fill / uniqueness)" says the same in words. "After (range)" says in one sentence how much adding the attribute would cut the rule\'s potential matches. It is projected from the sampled pairs, not a rematch. Nothing is applied from Match Lab — change rules through the match-groups editing flow and review before Apply.',
-	},
-];
-
 function hostOf(baseUrl: string): string {
 	return baseUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
 }
@@ -89,7 +61,7 @@ function keysInRule(rule: MatchLabRuleInventory): string {
 }
 
 /** Crosswalks are provenance, not a compared value — they sit at the end with no cmp_ column. */
-const CROSSWALKS_KEY = 'crosswalks';
+export const CROSSWALKS_KEY = 'crosswalks';
 
 /**
  * A and B sit side by side per attribute so a reviewer compares one value without scrolling,
@@ -146,7 +118,7 @@ function pairRowRecord(
 /** Agent skill `match-lab-rule-suggestions` uses the same column order for `.suggestions.json`. */
 export const RULE_SUGGESTIONS_AGENT_COLUMNS = [
 	'Rule',
-	'Keys in rule',
+	'Attributes',
 	'Suggested change',
 	'Fill rate',
 	'Uniqueness',
@@ -218,7 +190,7 @@ export function recommendationsTab(suggestions: ReductionSuggestion[]): SheetTab
 		const unmeasured = s.kind === 'Tighten rule' && s.evidence === 'fill-rate';
 		rows.push({
 			Rule: s.ruleShortName,
-			'Keys in rule': s.keysInRule,
+			Attributes: s.keysInRule,
 			'Suggested change': s.suggestion,
 			'Fill rate': fillRateCell(s.fillRates),
 			Uniqueness: uniquenessCell(s.fillRates),
@@ -320,22 +292,15 @@ export function buildEntityWorkbook(input: {
 	const censusRows = censusSorted.map(c => {
 		const rule = handBuilt.find(g => g.uri === c.ruleUri);
 		const rec = recByUri.get(c.ruleUri);
-		const tabPairs = pairsByRule.get(c.ruleShortName) ?? [];
 		const l3Notes = rule ? buildL3RuleNotes(rule) : c.notes;
 		return {
 			Rule: c.ruleShortName,
-			Type: c.ruleType,
 			Scope: c.scope,
-			Status: rec?.recommendation ?? '',
 			// A failed count reads 'error' in this cell — it is the only place the reader
-			// is told, now that the separate status column is gone, and it is never 0.
+			// is told, and it is never 0.
 			'Profiles with potential matches':
 				c.censusStatus === 'error' ? 'error' : formatCount(c.entitiesWithMatches),
-			// The pairs on the Rules tab for this rule — the count Rule Analysis used to
-			// carry twice, once here as "Pairs in this workbook" and once as "Sampled pairs".
-			'Sampled pairs': formatCount(tabPairs.length),
-			'Keys in rule': rec?.keysInRule ?? (rule ? keysInRule(rule) : ''),
-			'Profiles with all rule keys populated': rec?.eligible ?? '',
+			Attributes: rec?.keysInRule ?? (rule ? keysInRule(rule) : ''),
 			'Lab notes': rec?.labNotes || l3Notes,
 			Label: c.ruleLabel,
 		};
@@ -343,19 +308,15 @@ export function buildEntityWorkbook(input: {
 
 	const censusColumns = [
 		'Rule',
-		'Type',
 		'Scope',
-		'Status',
 		'Profiles with potential matches',
-		'Sampled pairs',
-		'Keys in rule',
-		'Profiles with all rule keys populated',
+		'Attributes',
 		'Lab notes',
 		'Label',
 	];
 	const automatic = typeInv.automaticRuleNames ?? [];
 	const automaticNote = automatic.length > 0
-		? `Not shown: ${automatic.join(', ')} — automatic rule${automatic.length > 1 ? 's merge' : ' merges'} matches directly without review, so Match Lab leaves ${automatic.length > 1 ? 'them' : 'it'} out of every tab.`
+		? `Not shown: ${automatic.join(', ')} — automatic rule${automatic.length > 1 ? 's merge' : ' merges'} matches directly without review, so Analyse Match Rules leaves ${automatic.length > 1 ? 'them' : 'it'} out.`
 		: '';
 	const censusTab: SheetTab = {
 		columns: censusColumns,
@@ -405,10 +366,10 @@ export function buildEntityWorkbook(input: {
 	// "Reason:" line, so an empty table is never left to be read as zero.
 	const noRules = typeInv.matchGroups.length === 0;
 	const noRulesReason = automatic.length > 0
-		? `${typeInv.shortName} has only automatic rules (${automatic.join(', ')}). They merge matches directly without review, so Match Lab does not analyse them.`
-		: `${typeInv.shortName} has no match rules, so nothing can match. Define a match group with the match-groups-from-concept playbook, then run Match Lab again.`;
+		? `${typeInv.shortName} has only automatic rules (${automatic.join(', ')}). They merge matches directly without review, so Analyse Match Rules does not analyse them.`
+		: `${typeInv.shortName} has no match rules, so nothing can match. Define a match group with the match-groups-from-concept playbook, then run Analyse Match Rules again.`;
 	const noPairsReason = handBuilt.length === 0
-		? `${typeInv.shortName} has only ML (FERN) rules, which Match Lab does not sample.`
+		? `${typeInv.shortName} has only ML (FERN) rules, which Analyse Match Rules does not sample.`
 		: `No sampled pairs: none of ${typeInv.shortName}'s rules has potential matches right now, so there were no pairs to pull.`;
 	const pairRows = handBuilt.flatMap(rule =>
 		(pairsByRule.get(rule.shortName) ?? []).map(p =>
@@ -417,16 +378,13 @@ export function buildEntityWorkbook(input: {
 	);
 
 	const tabOrder = [
-		'How to use',
 		'Rule Activity',
 		RULE_OVERLAP_TAB,
 		'By Profile',
 		RULES_TAB,
 		SUGGESTED_CHANGES_TAB,
 	];
-	const tabs: Record<string, SheetTab> = {
-		'How to use': { columns: ['Step', 'What to do'], rows: HOW_TO_USE_ROWS.map(r => ({ ...r })) },
-	};
+	const tabs: Record<string, SheetTab> = {};
 
 	tabs['Rule Activity'] = noRules
 		? { columns: censusColumns, rows: [], docs: `Reason: ${noRulesReason}` }
@@ -462,7 +420,7 @@ export function buildEntityWorkbook(input: {
 		? reasonTab(RECOMMENDATIONS_COLUMNS, noRulesReason)
 		: suggested.rows.length > 0
 			? suggested
-			: reasonTab(RECOMMENDATIONS_COLUMNS, `${typeInv.shortName} has only ML (FERN) rules, and Match Lab does not suggest changes to those.`);
+			: reasonTab(RECOMMENDATIONS_COLUMNS, `${typeInv.shortName} has only ML (FERN) rules, and Analyse Match Rules does not suggest changes to those.`);
 	return {
 		host,
 		tenantId: input.tenantId,
@@ -475,7 +433,10 @@ export function buildEntityWorkbook(input: {
 	};
 }
 
-export function censusSummaryFromWorkbook(workbook: EntityWorkbook): {
+export function censusSummaryFromWorkbook(
+	workbook: EntityWorkbook,
+	recommendations: RuleRecommendation[] = [],
+): {
 	rule: string;
 	entitiesWithMatches: number | null;
 	censusStatus: 'ok' | 'error';
@@ -483,19 +444,20 @@ export function censusSummaryFromWorkbook(workbook: EntityWorkbook): {
 }[] {
 	const census = workbook.tabs['Rule Activity'];
 	if (!census) return [];
+	const recByRule = new Map(recommendations.map(r => [r.ruleShortName, r.recommendation] as const));
 	return census.rows
 		.filter(r => String(r.Rule ?? '') !== '')
 		.map(r => {
+			const rule = String(r.Rule ?? '');
 			const count = r['Profiles with potential matches'];
 			const error = count === 'error' || count === 'n/a';
-		return {
-				rule: String(r.Rule ?? ''),
+			return {
+				rule,
 				entitiesWithMatches: error ? null : parseCount(count),
-			censusStatus: error ? 'error' : 'ok',
-				// Status moved onto this row when Rule Analysis was folded in.
-				recommendation: String(r.Status ?? ''),
-		};
-	});
+				censusStatus: error ? 'error' : 'ok',
+				recommendation: recByRule.get(rule) ?? '',
+			};
+		});
 }
 
 /** Counts are written for a reader ("1,660"); read them back as numbers. */

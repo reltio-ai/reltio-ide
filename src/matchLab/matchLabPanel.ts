@@ -1,9 +1,16 @@
+import { readFileSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { applyAgentSuggestions } from './workbook';
 import type { EntityWorkbook } from './workbook';
-import { loadEntityWorkbooks, matchLabCsp, matchLabShellHtml } from './panelHtml';
+import {
+	loadEntityWorkbooks,
+	matchLabCsp,
+	matchLabLoadingCsp,
+	matchLabLoadingHtml,
+	matchLabShellHtml,
+} from './panelHtml';
 import { readAgentSuggestions } from './sidecar';
 
 export class MatchLabPanelManager {
@@ -11,6 +18,7 @@ export class MatchLabPanelManager {
 	private extensionUri: vscode.Uri | undefined;
 	private lastCss = '';
 	private selectedEntity: string | undefined;
+	private cachedLogo: string | undefined;
 
 	async show(options: {
 		tenantId: string;
@@ -33,26 +41,64 @@ export class MatchLabPanelManager {
 			? loaded.filter(w => w.entityType === options.selectedEntity)
 			: loaded;
 		const title = options.selectedEntity
-			? `Match Lab: ${options.selectedEntity}`
-			: `Match Lab: ${options.tenantId}`;
+			? `Analyse Match Rules: ${options.selectedEntity}`
+			: `Analyse Match Rules: ${options.tenantId}`;
 		if (!this.lastCss) {
 			this.lastCss = await readWebviewCss(options.extensionUri);
 		}
+		const panel = this.ensurePanel(title, options.extensionUri);
+		panel.webview.html = this.buildHtml(panel.webview, workbooks);
+	}
+
+	/** Opens the panel in the active editor group straight away, before the run starts. */
+	showLoading(options: { extensionUri: vscode.Uri; selectedEntity: string }): void {
+		this.extensionUri = options.extensionUri;
+		this.selectedEntity = options.selectedEntity;
+		const panel = this.ensurePanel(`Analyse Match Rules: ${options.selectedEntity}`, options.extensionUri);
+		const nonce = getNonce();
+		panel.webview.html = matchLabLoadingHtml({
+			nonce,
+			csp: matchLabLoadingCsp(nonce),
+			entity: options.selectedEntity,
+			logoSrc: this.logoDataUri(options.extensionUri),
+		});
+	}
+
+	loadingDone(): void {
+		void this.panel?.webview.postMessage({ type: 'loadingDone' });
+	}
+
+	showFailure(message: string): void {
+		void this.panel?.webview.postMessage({ type: 'loadingFailed', message });
+	}
+
+	private logoDataUri(extensionUri: vscode.Uri): string {
+		if (this.cachedLogo === undefined) {
+			try {
+				const bytes = readFileSync(path.join(extensionUri.fsPath, 'resources', 'icons', 'reltio-icon.png'));
+				this.cachedLogo = `data:image/png;base64,${bytes.toString('base64')}`;
+			} catch {
+				this.cachedLogo = '';
+			}
+		}
+		return this.cachedLogo;
+	}
+
+	private ensurePanel(title: string, extensionUri: vscode.Uri): vscode.WebviewPanel {
 		if (this.panel) {
 			this.panel.title = title;
-			this.panel.reveal(vscode.ViewColumn.Beside);
-			this.panel.webview.html = this.buildHtml(this.panel.webview, workbooks);
-			return;
+			this.panel.reveal(vscode.ViewColumn.Active);
+			return this.panel;
 		}
 
 		this.panel = vscode.window.createWebviewPanel(
 			'reltioMatchLab',
 			title,
-			vscode.ViewColumn.Beside,
+			vscode.ViewColumn.Active,
 			{
 				enableScripts: true,
 				retainContextWhenHidden: true,
-				localResourceRoots: [vscode.Uri.joinPath(options.extensionUri, 'dist')],
+				localResourceRoots: [vscode.Uri.joinPath(extensionUri, 'dist')],
 			},
 		);
 		this.panel.onDidDispose(() => {
@@ -63,7 +109,7 @@ export class MatchLabPanelManager {
 				await vscode.env.openExternal(vscode.Uri.parse(msg.url));
 			}
 		});
-		this.panel.webview.html = this.buildHtml(this.panel.webview, workbooks);
+		return this.panel;
 	}
 
 	private buildHtml(webview: vscode.Webview, workbooks: EntityWorkbook[]): string {
