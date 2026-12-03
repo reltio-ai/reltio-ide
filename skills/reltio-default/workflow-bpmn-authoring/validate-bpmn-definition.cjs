@@ -58,10 +58,64 @@ function isNodeType(constType, typeName) {
 
 function parseAttrs(raw) {
 	const attrs = {};
-	const re = /([:\w.-]+)="([^"]*)"/g;
-	let match;
-	while ((match = re.exec(raw))) attrs[match[1]] = match[2];
+	let i = 0;
+	while (i < raw.length) {
+		while (i < raw.length && /\s/.test(raw[i])) i += 1;
+		if (i >= raw.length || raw[i] === '/') break;
+		const nameStart = i;
+		while (i < raw.length && /[:\w.-]/.test(raw[i])) i += 1;
+		if (i === nameStart) break;
+		const name = raw.slice(nameStart, i);
+		while (i < raw.length && /\s/.test(raw[i])) i += 1;
+		if (raw[i] !== '=') break;
+		i += 1;
+		while (i < raw.length && /\s/.test(raw[i])) i += 1;
+		const quote = raw[i];
+		if (quote !== '"' && quote !== "'") break;
+		i += 1;
+		const valueStart = i;
+		while (i < raw.length && raw[i] !== quote) i += 1;
+		attrs[name] = raw.slice(valueStart, i);
+		if (raw[i] === quote) i += 1;
+	}
 	return attrs;
+}
+
+function tagEnd(text, start) {
+	let quote = '';
+	for (let j = start + 1; j < text.length; j += 1) {
+		const ch = text[j];
+		if (quote) {
+			if (ch === quote) quote = '';
+			continue;
+		}
+		if (ch === '"' || ch === "'") {
+			quote = ch;
+			continue;
+		}
+		if (ch === '>') return j;
+	}
+	return -1;
+}
+
+function isSelfClosing(rest) {
+	let quote = '';
+	let slash = false;
+	for (const ch of rest) {
+		if (quote) {
+			if (ch === quote) quote = '';
+			slash = false;
+			continue;
+		}
+		if (ch === '"' || ch === "'") {
+			quote = ch;
+			slash = false;
+			continue;
+		}
+		if (/\s/.test(ch)) continue;
+		slash = ch === '/';
+	}
+	return slash;
 }
 
 function parseDocument(xml) {
@@ -69,21 +123,41 @@ function parseDocument(xml) {
 		return { error: 'Invalid BPMN XML: DOCTYPE is not allowed' };
 	}
 	const stripped = xml.replace(/<!--[\s\S]*?-->/g, '').replace(/<\?[\s\S]*?\?>/g, '');
-	const re = new RegExp('<(\\/?)([A-Za-z_][\\w:.-]*)([^>]*?)>', 'g');
 	const root = { name: '#root', attrs: {}, children: [], text: '' };
 	const stack = [root];
-	let last = 0;
-	for (const match of stripped.matchAll(re)) {
-		const between = stripped.slice(last, match.index);
-		if (between) stack[stack.length - 1].text += between;
-		last = match.index + match[0].length;
-		const closing = match[1] === '/';
-		const name = match[2];
-		const rest = match[3];
-		const selfClose = /\/\s*$/.test(rest);
+	let i = 0;
+	while (i < stripped.length) {
+		if (stripped.startsWith('<![CDATA[', i)) {
+			const end = stripped.indexOf(']]>', i + 9);
+			if (end < 0) return { error: 'Invalid BPMN XML: not well-formed' };
+			stack[stack.length - 1].text += stripped.slice(i, end + 3);
+			i = end + 3;
+			continue;
+		}
+		if (stripped[i] !== '<') {
+			const next = stripped.indexOf('<', i);
+			const chunk = next < 0 ? stripped.slice(i) : stripped.slice(i, next);
+			if (chunk.includes('>')) return { error: 'Invalid BPMN XML: not well-formed' };
+			stack[stack.length - 1].text += chunk;
+			i = next < 0 ? stripped.length : next;
+			continue;
+		}
+		const end = tagEnd(stripped, i);
+		if (end < 0) return { error: 'Invalid BPMN XML: not well-formed' };
+		const inner = stripped.slice(i + 1, end).trim();
+		i = end + 1;
+		if (!inner || inner.startsWith('!') || inner.startsWith('?')) {
+			return { error: 'Invalid BPMN XML: not well-formed' };
+		}
+		const closing = inner.startsWith('/');
+		const body = closing ? inner.slice(1).trim() : inner;
+		const nameMatch = /^([A-Za-z_][\w:.-]*)([\s\S]*)$/.exec(body);
+		if (!nameMatch) return { error: 'Invalid BPMN XML: not well-formed' };
+		const name = nameMatch[1];
+		const rest = nameMatch[2] || '';
 		if (closing) {
 			const top = stack[stack.length - 1];
-			if (stack.length === 1 || localName(top.name) !== localName(name)) {
+			if (rest.trim() !== '' || stack.length === 1 || localName(top.name) !== localName(name)) {
 				return { error: 'Invalid BPMN XML: not well-formed' };
 			}
 			stack.pop();
@@ -91,10 +165,9 @@ function parseDocument(xml) {
 		}
 		const el = { name, attrs: parseAttrs(rest), children: [], text: '' };
 		stack[stack.length - 1].children.push(el);
-		if (!selfClose) stack.push(el);
+		if (!isSelfClosing(rest)) stack.push(el);
 	}
 	if (stack.length !== 1) return { error: 'Invalid BPMN XML: not well-formed' };
-	if (/[<>]/.test(stripped.slice(last))) return { error: 'Invalid BPMN XML: not well-formed' };
 	return { root };
 }
 
@@ -102,19 +175,6 @@ function elementText(el) {
 	const parts = [el.text || ''];
 	for (const child of el.children) parts.push(elementText(child));
 	return parts.join('').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
-}
-
-function directProcessChildren(root) {
-	const children = [];
-	const walk = el => {
-		if (isNodeType('process', el.name)) {
-			for (const child of el.children) children.push(child);
-			return;
-		}
-		for (const child of el.children) walk(child);
-	};
-	walk(root);
-	return children;
 }
 
 function allElements(root) {
@@ -303,13 +363,44 @@ function validateBpmnDefinition(xml, filename) {
 	if (processes.length === 0) {
 		return { ok: false, errors: ['Invalid BPMN XML: not well-formed'] };
 	}
-	const built = buildGraph(directProcessChildren(parsed.root));
+	if (processes.length > 1) {
+		return { ok: false, errors: ['More than one process element found'] };
+	}
+	const built = buildGraph(processes[0].children);
 	if (built.error) return { ok: false, errors: [built.error] };
 	const errors = [
 		...validateGraph(built.nodes, built.flows),
 		...validateDiagram(parsed.root),
 	];
 	return { ok: errors.length === 0, errors };
+}
+
+if (require.main === module) {
+	const fs = require('fs');
+	const file = process.argv[2];
+	if (!file) {
+		console.error('Usage: node validate-bpmn-definition.cjs <file.bpmn20.xml>');
+		process.exit(2);
+	}
+	let text = '';
+	try {
+		text = fs.readFileSync(file, 'utf8');
+	} catch (error) {
+		console.error(error.message);
+		process.exit(2);
+	}
+	const before = fs.readFileSync(file);
+	const result = validateBpmnDefinition(text, file);
+	const after = fs.readFileSync(file);
+	if (!before.equals(after)) {
+		console.error('Validator must not modify the file');
+		process.exit(2);
+	}
+	if (!result.ok) {
+		for (const error of result.errors) console.error(error);
+		process.exit(1);
+	}
+	process.exit(0);
 }
 
 module.exports = { validateBpmnDefinition };

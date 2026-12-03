@@ -785,20 +785,26 @@ Because this needs Java, the request becomes a BPMN-and-Java change: hand the Ja
 
 ## 18. Check the file locally before anyone deploys it
 
-`scripts/validate-bpmn-definition.cjs` is the whole check. It reads the `.bpmn20.xml` on disk and
-makes no REST call. Run it from the repository root:
+`validate-bpmn-definition.cjs` sits in the same folder as this skill and is the whole check. After
+the extension syncs agent assets, that folder is
+`.reltio/reltio-agent/skills/default/workflow-bpmn-authoring/`. The script reads the `.bpmn20.xml`
+on disk and makes no REST call. It needs `node` on PATH. If `node` is missing, stop and say so;
+do not deploy and do not skip the check. Run it as:
 
 ```bash
-node scripts/validate-bpmn-definition.cjs path/to/process.bpmn20.xml
+node .reltio/reltio-agent/skills/default/workflow-bpmn-authoring/validate-bpmn-definition.cjs path/to/process.bpmn20.xml
 ```
 
-A non-zero exit is a failure. Repair the file and run the script at most two more times, then stop.
-Do not deploy a file the script rejects.
+The checker is a quote-aware tag walk, not a general XML library. It accepts single- or
+double-quoted attributes, a `>` inside a quoted attribute, and `<` or `>` inside CDATA. A second
+`<process>` fails as `More than one process element found`. It rejects a DOCTYPE and does not
+resolve entities. A non-zero exit is a failure. Repair the file and run the script at most two
+more times, then stop. Do not deploy a file the script rejects.
 
 | Rule | Failure |
 |---|---|
 | The file is empty, not well-formed, or its name does not end in `.bpmn20.xml` | The script exits non-zero and leaves the file unchanged |
-| Exactly one start event, and every node with no outgoing flow is an end event, data object, text annotation, association, extension elements, or documentation | `No start event found`, `More than 1 start event found`, or `Node cannot be a leaf` |
+| Exactly one `<process>`, exactly one start event, and every node with no outgoing flow is an end event, data object, text annotation, association, extension elements, or documentation | `More than one process element found`, `No start event found`, `More than 1 start event found`, or `Node cannot be a leaf` |
 | A data object with id and name `manualStart` is present, and `manualStart` / `deleted` values are only `true` or `false` | `manualStart not found` or `dataObject value not valid` |
 | Every user task has extension elements, sequence-flow endpoints exist, and `decision == '…'` names a value of that task's `decision` enum | form-property, source/target, or `decision enum value not found` |
 | Every flow node, including `dataObject`, has a `BPMNShape` with `Bounds`, and every sequence flow has a `BPMNEdge` with at least two waypoints | `BPMN DI is incomplete` |

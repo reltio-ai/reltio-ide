@@ -5,7 +5,7 @@ Checks one BPMN file on disk with the Workflow Adapter's structural rules, witho
 ## ADDED Requirements
 
 ### Requirement: Validate a definition locally without a REST call
-`scripts/validate-bpmn-definition.cjs` SHALL read one local `.bpmn20.xml` and print each failure. It MUST NOT open a network connection, MUST NOT call the Workflow Adapter, and MUST NOT call `POST /deployments`. A failing run MUST leave the file unchanged.
+`skills/reltio-default/workflow-bpmn-authoring/validate-bpmn-definition.cjs` SHALL read one local `.bpmn20.xml` and print each failure. It MUST NOT open a network connection, MUST NOT call the Workflow Adapter, and MUST NOT call `POST /deployments`. A failing run MUST leave the file unchanged. The file SHALL ship inside the skill tree so the extension package contains it.
 
 #### Scenario: Invalid XML is rejected and nothing is deployed
 - **WHEN** the file is empty, not well-formed, or breaks an adapter structural rule

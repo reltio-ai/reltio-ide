@@ -26,7 +26,7 @@ The Adapter AI loop calls `BpmnValidator.validateContent`, which runs `ActivitiD
 
 ### Validate with a local script, not a REST call
 
-`scripts/validate-bpmn-definition.cjs` is the command the playbook runs. It reads one `.bpmn20.xml` from disk, prints each finding, and exits non-zero on failure. The rules live in `scripts/lib/validate-bpmn-definition.cjs`. That module reads text only: no HTTP client, no adapter URL, no token, no temp file, and no process engine. The playbook runs `node scripts/validate-bpmn-definition.cjs` on the saved file before `reltio.deployWorkflow`. On failure the agent may edit and re-run the script at most two more times, then it stops. Explain does not modify the file and does not deploy it. `scripts/run-unit-tests.cjs` runs `scripts/test-bpmn-local-validation.cjs`.
+`skills/reltio-default/workflow-bpmn-authoring/validate-bpmn-definition.cjs` is the command the playbook runs. It ships inside the skill tree, which `.vscodeignore` whitelists and which `reltioAgentSync` copies into `.reltio/reltio-agent/skills/default/workflow-bpmn-authoring/`. It reads one `.bpmn20.xml` from disk, prints each finding, and exits non-zero on failure. The file reads text only: no HTTP client, no adapter URL, no token, no temp file, and no process engine. The playbook runs `node` on that script before `reltio.deployWorkflow`. The script needs `node` on PATH; if it is missing, the agent stops and does not deploy. On failure the agent may edit and re-run the script at most two more times, then it stops. Explain does not modify the file and does not deploy it. `scripts/run-unit-tests.cjs` runs `scripts/test-bpmn-local-validation.cjs`.
 
 Alternative considered: `reltio.validateWorkflow` posting to a validate-without-deploy operation. Rejected. Validation must not make a REST call.
 
@@ -34,7 +34,7 @@ Alternative considered: asking the agent to re-read `bpmn-rules.md` and attest t
 
 ### Copy the Adapter's structural rules, do not boot Activiti
 
-`scripts/lib/validate-bpmn-definition.cjs` is a prefix-aware tag walk, not an XML library and not Activiti. It implements the checks in `ActivitiDefinitionValidator.validateGraph` and `BpmnDiCompletenessChecker.check`:
+`validate-bpmn-definition.cjs` is a prefix-aware tag walk, not an XML library and not Activiti. Attributes may use single or double quotes, and a `>` inside a quoted attribute is not the end of the tag. CDATA is text, so `<` and `>` inside it are legal. More than one `<process>` is `More than one process element found` rather than a mixed graph. The walk implements the checks in `ActivitiDefinitionValidator.validateGraph` and `BpmnDiCompletenessChecker.check`:
 
 - empty or not-well-formed XML fails
 - the file name ends with `.bpmn20.xml`
@@ -66,7 +66,7 @@ After a write or a revision, step 9 runs `reltio.previewWorkflowDiagram`. An exp
 
 ### Bump the skills bundle as one pin
 
-`resources/reltio-agent-assets.json` `skillsBundleVersion` goes from `"26"` to `"30"`. `scripts/test-workflow-skills-library.cjs` updates `PINNED_SKILLS_BUNDLE_VERSION` and `PINNED_SKILLS_HASH` in the same change. `velocityPacksBundleVersion` stays as it is. The pin covers every edit under `skills/reltio-default/**` in this working tree, including the JAR samples link below. The local check is covered by `scripts/test-bpmn-local-validation.cjs`.
+`resources/reltio-agent-assets.json` `skillsBundleVersion` is `"35"`. It started at `"26"` for this story, moved to `"30"` with the playbook, then to `"32"` and `"34"` when `main` landed later skill bundles, and to `"35"` when the validator moved into the skill tree. `scripts/test-workflow-skills-library.cjs` updates `PINNED_SKILLS_BUNDLE_VERSION` and `PINNED_SKILLS_HASH` in the same change. `velocityPacksBundleVersion` stays as it is. The pin covers every edit under `skills/reltio-default/**` in this working tree, including the JAR samples link below. The local check is covered by `scripts/test-bpmn-local-validation.cjs`. `scripts/test-workflow-skills-library.cjs` fails when a shipped skill names a `scripts/` file the VSIX does not contain.
 
 ### Point the JAR playbook at the samples repository
 
@@ -78,13 +78,13 @@ After a write or a revision, step 9 runs `reltio.previewWorkflowDiagram`. An exp
 
 Previously: bump `skillsBundleVersion` from 26 to 27, keep the validator in `scripts/validate-bpmn-definition.cjs`, and point each new `bpmn-rules.md` section at `BpmnAiService`, `bpmn_context.json`, or `explain_context.txt`.
 
-Shipped: `skillsBundleVersion` is `"30"`. The command is still `node scripts/validate-bpmn-definition.cjs`; the rules are in `scripts/lib/validate-bpmn-definition.cjs`. §12 keeps the extension diagram sizes. §18 names only the local script. The JAR playbook lists the samples repository.
+Shipped: `skillsBundleVersion` is `"35"`. The command is `validate-bpmn-definition.cjs` beside the skill, which the extension copies into the workspace. §12 keeps the extension diagram sizes. §18 names only that local script. The JAR playbook lists the samples repository.
 
 Reason: each playbook edit had to raise the skills pin, and naming the Java validators sent the agent through other checkouts. The samples link is in the same working tree and the same pin.
 
 ## Risks / Trade-offs
 
-- [The script drifts from the Java validators] → Fixtures in `scripts/test-bpmn-local-validation.cjs` cover each rule above. A later Adapter change is a follow-up, not a silent HTTP fallback.
+- [The script drifts from the Java validators] → Fixtures in `scripts/test-bpmn-local-validation.cjs` cover each rule above. This repository has no captured file that the Workflow Adapter itself rejected, so those fixtures encode the structural rules and will not notice an Adapter change on their own. A later Adapter change is a follow-up, not a silent HTTP fallback.
 - [Rewritten prompts drift from `BpmnAiService`] → The playbook states the missing rules in §12 and §18 and does not name the Java files, so the agent does not go looking for them. Do not paste the Java text blocks. A later prompt change is a follow-up.
 - [New diagram rules contradict §11] → §12 already records the disagreement and keeps the extension sizes. Do not add a parallel checklist.
 - [Editor warnings and the script disagree on a missing diagram] → Leave them separate. The script is the deploy gate. The Problems panel stays a warning.

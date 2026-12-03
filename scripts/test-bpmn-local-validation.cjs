@@ -8,8 +8,10 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const repoRoot = path.join(__dirname, '..');
-const scriptPath = path.join(repoRoot, 'scripts/validate-bpmn-definition.cjs');
-const libPath = path.join(repoRoot, 'scripts/lib/validate-bpmn-definition.cjs');
+const scriptPath = path.join(
+	repoRoot,
+	'skills/reltio-default/workflow-bpmn-authoring/validate-bpmn-definition.cjs',
+);
 
 const VALID = `<?xml version="1.0" encoding="UTF-8"?>
 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
@@ -79,7 +81,7 @@ function run(xml, filename) {
 }
 
 {
-	const source = fs.readFileSync(scriptPath, 'utf8') + fs.readFileSync(libPath, 'utf8');
+	const source = fs.readFileSync(scriptPath, 'utf8');
 	assert.ok(!/\bfetch\s*\(/.test(source), 'validator must not call fetch');
 	assert.ok(!/\bhttps?\b/.test(source), 'validator must not reference http');
 	assert.ok(!/XMLHttpRequest|axios/.test(source), 'validator must not use an HTTP client');
@@ -102,6 +104,39 @@ function run(xml, filename) {
 	const result = run(VALID, 'sample.bpmn20.xml');
 	assert.strictEqual(result.status, 0, `Valid XML passes and would still pass deploy\n${result.stderr}`);
 }
+
+{
+	const singleQuoted = VALID.replace(
+		'<startEvent id="start" name="Start"/>',
+		"<startEvent id='start' name='Start'/>",
+	).replace(
+		'<sequenceFlow id="f1" sourceRef="start" targetRef="review"/>',
+		"<sequenceFlow id='f1' sourceRef='start' targetRef='review'/>",
+	);
+	const result = run(singleQuoted, 'sample.bpmn20.xml');
+	assert.strictEqual(result.status, 0, `single-quoted attributes\n${result.stderr}`);
+}
+
+{
+	const greaterThan = VALID.replace('name="Start"', 'name="a > b"');
+	const result = run(greaterThan, 'sample.bpmn20.xml');
+	assert.strictEqual(result.status, 0, `greater-than inside an attribute\n${result.stderr}`);
+}
+
+{
+	const cdata = VALID.replace(
+		"<![CDATA[${decision=='Approve'}]]>",
+		'<![CDATA[${a<b}]]>',
+	);
+	const result = run(cdata, 'sample.bpmn20.xml');
+	assert.strictEqual(result.status, 0, `comparison inside CDATA\n${result.stderr}`);
+}
+
+expectFail(
+	VALID.replace('</process>', '</process><process id="other" name="Other" isExecutable="true"></process>'),
+	/More than one process element found/,
+	'two process elements',
+);
 
 {
 	const result = run(VALID, 'sample.xml');

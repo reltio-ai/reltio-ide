@@ -35,10 +35,10 @@ After a draft is written or revised, the playbook SHALL tell the agent to run Sh
 - **THEN** BPMN preview SHALL remain the existing `reltio.previewWorkflowDiagram` command
 
 ### Requirement: The skill validates before deploy
-The playbook SHALL tell the agent to run `node scripts/validate-bpmn-definition.cjs` on the saved `.bpmn20.xml` before deploy. The playbook MUST NOT tell the agent to validate by calling the Workflow Adapter. When validation fails, the agent MUST NOT deploy. The agent MAY repair and re-run the script at most two times after the first failure, then MUST stop and report the remaining error.
+The playbook SHALL tell the agent to run `node` on `validate-bpmn-definition.cjs` in the same folder as the skill, on the saved `.bpmn20.xml`, before deploy. The playbook MUST NOT tell the agent to validate by calling the Workflow Adapter. When validation fails, the agent MUST NOT deploy. The agent MAY repair and re-run the script at most two times after the first failure, then MUST stop and report the remaining error.
 
 #### Scenario: A failed validation blocks deploy
-- **WHEN** `node scripts/validate-bpmn-definition.cjs` reports a failure
+- **WHEN** `validate-bpmn-definition.cjs` reports a failure
 - **THEN** an agent following the playbook SHALL NOT run `reltio.deployWorkflow`
 - **AND** SHALL NOT make a REST call to validate the file
 - **AND** SHALL stop after at most two repair attempts with the remaining error
@@ -47,6 +47,6 @@ The playbook SHALL tell the agent to run `node scripts/validate-bpmn-definition.
 Installing or updating the extension SHALL materialize the updated playbook when `skillsBundleVersion` increases.
 
 #### Scenario: A skills bundle version bump materializes the playbook
-- **WHEN** `skillsBundleVersion` in `resources/reltio-agent-assets.json` changes from 26 to 30
+- **WHEN** `skillsBundleVersion` in `resources/reltio-agent-assets.json` changes to 35
 - **THEN** the extension SHALL treat the bundled skills as newer than a workspace stamped 26
 - **AND** SHALL copy the updated `workflow-bpmn-authoring` playbook into the workspace agent skills
