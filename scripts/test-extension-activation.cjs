@@ -21,6 +21,8 @@
  *            #1 rebuildUriIndex debounceTimer after dispose is blocked by RP-209776;
  *            #2 backslash L3.json / BusinessConfig.json matching is blocked by RP-209768.
  *   ACT-012  slow work stays off the activation critical path.
+ *   ACT-013  match verification answers for a config file under a Windows-style workspace root
+ *            (the bridge resolves the tenant by fsPath, not by uri.path).
  * Tier C (manual): ACT-009 (fresh install in a real host, reload, Restricted Mode).
  *
  * Every assertion message starts with `<row id> #<check>`, matching the numbered checks in the
@@ -707,6 +709,63 @@ async function testOffCriticalPath() {
 	assert.strictEqual(rec.applyDefaults.length, 1, 'ACT-012 #1: apply-defaults must have started');
 }
 
+// ── ACT-013 ─────────────────────────────────────────────────────────────────
+async function testMatchVerificationOnWindowsRoot() {
+	// The stub's Uri keeps `fsPath` as given and derives `path` as `/` + fsPath, so a `C:\ws` root has
+	// the Windows shape: path `/C:\ws/...` (leading slash) and fsPath `C:\ws/...`. The tenant index is
+	// keyed on fsPath, so resolving by `uri.path` can never match here.
+	const ROOT = 'C:\\ws';
+	const TENANT_DIR = `${ROOT}/dev.reltio.com.reltio.environment/t1.reltio.tenant`;
+	const REQ_DIR = `${ROOT}/.reltio/reltio-agent/match-verification`;
+	const GROUP = 'configuration/entityTypes/Individual/matchGroups/Candidate';
+	let tokens;
+	const realOnSessionCleared = TokenStore.prototype.onSessionCleared;
+	TokenStore.prototype.onSessionCleared = function (listener) {
+		tokens = this;
+		return realOnSessionCleared.call(this, listener);
+	};
+	const realFetch = globalThis.fetch;
+	const verifyCalls = [];
+	globalThis.fetch = async (url, init = {}) => {
+		verifyCalls.push(String(url));
+		return new Response(JSON.stringify({ rules: { [GROUP]: { matched: true, matchAction: 'POTENTIAL_MATCH', matchedByDocuments: true } } }), { status: 200 });
+	};
+	try {
+		const ws = await activateWith({
+			setup: async mem => {
+				vscode.workspace.workspaceFolders = [{ uri: vscode.Uri.file(ROOT), name: 'ws', index: 0 }];
+				await mem.createDirectory(`${TENANT_DIR}/Business Config`);
+				await mem.writeFile(`${TENANT_DIR}/Business Config/BusinessConfig.json`, enc('{}'));
+			},
+		});
+		assert.ok(tokens, 'ACT-013 harness: activate() created a TokenStore');
+		tokens.setToken('dev.reltio.com', 'tok');
+		const watcher = rec.watchers.find(w => String(w.pattern && w.pattern.pattern).includes('match-verification/request.json'));
+		assert.ok(watcher, 'ACT-013 harness: activate() watches the match verification request file');
+		const entity = first => ({ type: 'configuration/entityTypes/Individual', attributes: { FirstName: [{ value: first }] } });
+		const request = {
+			requestId: 'win1',
+			configFile: 'dev.reltio.com.reltio.environment/t1.reltio.tenant/Business Config/BusinessConfig.json',
+			matchGroups: [{ uri: GROUP, label: 'Candidate', type: 'suspect', rule: { exact: ['x'] } }],
+			pairs: [{ label: 'same', first: entity('Robert'), second: entity('Robert') }],
+		};
+		await ws.mem.writeFile(`${REQ_DIR}/request.json`, enc(JSON.stringify(request)));
+		emitWatcher(watcher, 'change', vscode.Uri.file(`${REQ_DIR}/request.json`));
+		clock.tick(300);
+		await flush(60);
+		const result = JSON.parse(Buffer.from(await ws.mem.readFile(`${REQ_DIR}/result.json`)).toString());
+		assert.notStrictEqual(result.error && result.error.kind, 'no-tenant', 'ACT-013 #1: a config file under a Windows root must not be called outside a connected tenant');
+		assert.ok(!/not inside a connected tenant folder/.test(result.message ?? ''), 'ACT-013 #1: the not-inside-a-tenant message must not appear');
+		assert.strictEqual(result.status, 'verified', 'ACT-013 #1: the request is answered with a verdict');
+		assert.deepStrictEqual(result.tenant, { environment: 'dev.reltio.com', tenantId: 't1' }, 'ACT-013 #1: the tenant comes from the folder, not the request');
+		assert.strictEqual(verifyCalls.length, 1, 'ACT-013 #1: one verify call went to the connected environment');
+		assert.ok(verifyCalls[0].startsWith('https://dev.reltio.com/reltio/api/t1/'), 'ACT-013 #1: the call targets that environment and tenant');
+	} finally {
+		TokenStore.prototype.onSessionCleared = realOnSessionCleared;
+		globalThis.fetch = realFetch;
+	}
+}
+
 async function main() {
 	testCommandManifest();
 	testSettingsAndActivationManifest();
@@ -718,6 +777,7 @@ async function main() {
 	await testFirstRunGuideAndWalkthrough();
 	await testTimersAfterDisposeAndWindowsPaths();
 	await testOffCriticalPath();
+	await testMatchVerificationOnWindowsRoot();
 	await flush();
 	assert.deepStrictEqual(unhandled.map(e => String(e && e.stack)), [], 'ACT-007 #3: no unhandled rejection may escape activation');
 	console.log('test-extension-activation: OK');
