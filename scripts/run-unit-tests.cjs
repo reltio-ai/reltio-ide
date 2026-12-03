@@ -14,6 +14,7 @@ const SCRIPTS = [
 	'test-apply-tenant-configuration-action.cjs',
 	'test-attribute-skeleton-mandatory-fields.cjs',
 	'test-autocomplete-improvements.cjs',
+	'test-bpmn-local-validation.cjs',
 	'test-browser-oauth-login.cjs',
 	'test-business-config-commands.cjs',
 	'test-business-config-edit-gaps.cjs',
