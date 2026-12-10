@@ -28,8 +28,8 @@ const fs = require('fs');
 const path = require('path');
 
 // Pinned together: change the skills, bump skillsBundleVersion, update both values.
-const PINNED_SKILLS_BUNDLE_VERSION = '33';
-const PINNED_SKILLS_HASH = '9f4f1008ed3f3ccf5cfaec02ddc2dd61d1a9033d83610a0a3f5562c6483f2f1c';
+const PINNED_SKILLS_BUNDLE_VERSION = '35';
+const PINNED_SKILLS_HASH = '8fade6e8fbd7e72794b9442fca4029a85816ed124a2981bb89b5471de1f0772e';
 
 
 const repoRoot = path.join(__dirname, '..');
@@ -221,6 +221,16 @@ for (const folder of PLAYBOOKS) {
 			assert.fail(`${rel} references a path that is not shipped: "${rest.split(/\s/)[0]}"`);
 		}
 		assert.ok(!/Normative product context/.test(text), `${rel} cites internal product context`);
+		if (!file.endsWith('.md')) continue;
+		// .vscodeignore ships skills/, schemas/, resources/, and dist/. It does not ship scripts/.
+		// A skill that names a file there points at a path a customer workspace does not have.
+		// scripts/lca-agent.cjs is the existing exception: it loads the compiled extension from dist/.
+		const scriptRefs = text.match(/(?<![\w./-])scripts\/[A-Za-z0-9_./-]+/g) || [];
+		for (const ref of scriptRefs) {
+			const cleaned = ref.replace(/[),.;:`]+$/, '');
+			if (cleaned === 'scripts/lca-agent.cjs') continue;
+			assert.fail(`${rel} names ${cleaned}, which is not in the extension package`);
+		}
 		if (file.endsWith('.md')) {
 			// A drive-letter path is one developer's machine; scripts (.bat) legitimately name install dirs.
 			assert.ok(!/(?<![A-Za-z])[A-Za-z]:[\\/]/.test(text), `${rel} contains an absolute drive path`);
